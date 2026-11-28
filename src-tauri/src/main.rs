@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tauri::{State, WebviewUrl, WebviewWindowBuilder};
+mod history;
 
 const DISPLAY_NAME: &str = "Video HOK";
 const ENGLISH_NAME: &str = env!("CARGO_PKG_NAME");
@@ -154,16 +155,20 @@ fn run() -> Result<(), String> {
     paths.prepare()?;
     configure_portable_environment(&paths);
     let webview_data = paths.webview_data();
+    let history_store = history::HistoryStore::new(paths.root.join("data/playback-history.json"));
 
     tauri::Builder::default()
         .manage(paths)
+        .manage(history_store)
         .setup(move |app| {
             let mut window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title(DISPLAY_NAME)
+                    .theme(Some(tauri::Theme::Dark))
                     .inner_size(960.0, 620.0)
                     .min_inner_size(360.0, 420.0)
                     .resizable(true)
+                    .disable_drag_drop_handler()
                     .data_directory(webview_data.clone());
 
             if let Some(icon) = app.default_window_icon() {
@@ -173,7 +178,13 @@ fn run() -> Result<(), String> {
             window.build()?;
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![load_config, save_config])
+        .invoke_handler(tauri::generate_handler![
+            load_config,
+            save_config,
+            history::load_history,
+            history::save_progress,
+            history::clear_history
+        ])
         .run(tauri::generate_context!())
         .map_err(|error| error.to_string())
 }
@@ -286,7 +297,13 @@ mod tests {
         let remote = Origin::Remote {
             url: "https://example.com".parse().unwrap(),
         };
-        for command in ["load_config", "save_config"] {
+        for command in [
+            "load_config",
+            "save_config",
+            "load_history",
+            "save_progress",
+            "clear_history",
+        ] {
             assert!(authority
                 .resolve_access(command, "main", "main", &Origin::Local)
                 .is_some());

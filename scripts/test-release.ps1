@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param()
+param([string]$ArtifactsDirectory)
 
 $ErrorActionPreference = "Stop"
 Import-Module (Join-Path $PSHOME "Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1") -ErrorAction Stop
@@ -7,7 +7,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $package = Get-Content -Raw -LiteralPath (Join-Path $root "package.json") | ConvertFrom-Json
 $testRoot = Join-Path $root ".release-test"
 $fixture = Join-Path $testRoot ([Guid]::NewGuid().ToString("N"))
-$source = Join-Path $root "dist-unsigned"
+$source = if ($ArtifactsDirectory) { (Resolve-Path -LiteralPath $ArtifactsDirectory).Path } else { Join-Path $root "dist-unsigned" }
 $verify = Join-Path $PSScriptRoot "verify-release.ps1"
 $portableName = "$($package.name)-Portable-$($package.version).exe"
 $zipName = "$($package.name)-Portable-$($package.version).zip"

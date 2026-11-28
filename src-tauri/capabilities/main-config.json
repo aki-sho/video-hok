@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-config",
-  "description": "Allow only the bundled main window to read and save player settings.",
+  "description": "Allow the bundled main window to manage player settings and playback history, and save before closing.",
   "local": true,
   "windows": ["main"],
-  "permissions": ["allow-load-config", "allow-save-config"]
+  "permissions": ["allow-load-config", "allow-save-config", "allow-load-history", "allow-save-progress", "allow-clear-history", "core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-destroy"]
 }

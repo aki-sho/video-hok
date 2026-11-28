@@ -1,8 +1,8 @@
 # 第三者ソフトウェアについて
 
-Video HOKは、以下の第三者ソフトウェアを使用しているか、
-それらを利用してビルドされています。各ソフトウェアの著作権表示と
-ライセンス条件は引き続き適用されます。
+Video HOK は次の第三者ソフトウェアを使用します。GitHub Releases の
+`video-hok-1.1.0-third-party-notices.zip` にライセンス原文と対応する
+ソースを収録しています。
 
 ## Tauri
 
@@ -24,29 +24,47 @@ Video HOKは、以下の第三者ソフトウェアを使用しているか、
 
 ## Microsoft Edge WebView2
 
-- 対象: Microsoft Edge WebView2 Runtime
-- ライセンス: Microsoftソフトウェアライセンス条項
-- プロジェクト: https://developer.microsoft.com/microsoft-edge/webview2/
-
-ポータブルEXEにはWebView2 Runtimeを同梱していません。
-インストール版のNSISパッケージは、必要に応じてEvergreen WebView2の
-ブートストラッパーをダウンロードできます。
+Video HOK は Microsoft WebView2 SDK 1.0.3650.58 のローダーを静的にリンクします。
+配布資料の `distribution/` には、その SDK のライセンスと NOTICE を収録しています。
+Windows 側の WebView2 Runtime を使用し、セットアップは必要に応じて
+Evergreen WebView2 のブートストラッパーをダウンロードします。
+[WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58)
 
 ## NSIS
 
-- 対象: Nullsoft Scriptable Install System
-- ライセンス: zlib/libpng license
-- プロジェクト: https://nsis.sourceforge.io/
+Windows x64 セットアップには NSIS 3.11 と Tauri の `nsis_tauri_utils` 0.5.3 が含まれます。
+`distribution/` に NSIS の COPYING とプラグインの MIT・Apache-2.0 ライセンスを収録しています。
+NSIS の LZMA モジュールは Common Public License 1.0 の対象で、対応する未変更の
+NSIS 3.11 ソースは `source/nsis-3.11-src.tar.bz2` にあります。
+[NSIS 3.11の公式ソース](https://sourceforge.net/projects/nsis/files/NSIS%203/3.11/nsis-3.11-src.tar.bz2/download) ·
+[`nsis_tauri_utils` 0.5.3](https://github.com/tauri-apps/nsis-tauri-utils/tree/nsis_tauri_utils-v0.5.3)
 
 ## その他のRust依存パッケージ
 
-その他の間接的なRust依存パッケージと正確なバージョンは
-`src-tauri/Cargo.lock`に記録されています。パッケージ情報と
-ライセンス識別子は、次のコマンドで確認できます。
+配布資料の `rust-dependencies.tsv` に Windows x64 向けの通常依存パッケージの名前、
+固定バージョン、ライセンス、入手先を記載しています。`rust/` には各パッケージの
+ライセンスと著作権表示を収録しています。パッケージ外の原文は、対応する上流
+リポジトリから取得しています。
+
+次の未変更の crates.io ソースアーカイブは Mozilla Public License 2.0 に基づき、
+配布資料の `source/` に収録しています。
+
+| パッケージ | バージョン |
+| --- | --- |
+| cssparser | 0.36.0 |
+| cssparser-macros | 0.6.1 |
+| dtoa-short | 0.3.5 |
+| option-ext | 0.2.0 |
+| selectors | 0.36.1 |
+
+## 配布資料を再生成する
+
+PowerShell 7 を使用します。Windows x64 の Cargo 依存パッケージを取得し、
+上記の公式 NSIS 3.11 ソースアーカイブを用意してから実行します。
 
 ```powershell
-cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1
+cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml
+./scripts/third-party-notices.ps1 -NsisSourceArchive <nsis-3.11-src.tar.bz2のパス>
 ```
 
-この文書は情報提供を目的としたものであり、各第三者プロジェクトが
-配布するライセンス本文に代わるものではありません。
+出力先は `dist-unsigned/notices/` です。

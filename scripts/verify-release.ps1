@@ -169,7 +169,7 @@ finally {
 
 $results | Format-Table -AutoSize
 if ($AllowUnsigned) {
-    Write-Output "Unsigned local test build verification passed. These artifacts are not signed releases."
+    Write-Output "Unsigned build verification passed. These artifacts are not signed releases."
 } else {
     Write-Output "Signed release verification passed."
 }

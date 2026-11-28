@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param([switch]$AllowUnsigned)
+param(
+    [switch]$AllowUnsigned,
+    [switch]$PublicPreview
+)
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "signing.ps1")
@@ -45,9 +48,10 @@ if ($cargoManifest -notmatch "(?m)^version\s*=\s*`"$([regex]::Escape($version))`
 }
 
 # Fail before replacing existing artifacts when signing credentials are absent.
+$unsigned = $AllowUnsigned -or $PublicPreview
 $signingOptions = $null
-if (-not $AllowUnsigned) { $signingOptions = Get-WindowsSigningOptions }
-$outputDirectory = if ($AllowUnsigned) { "dist-unsigned" } else { "dist" }
+if (-not $unsigned) { $signingOptions = Get-WindowsSigningOptions }
+$outputDirectory = if ($PublicPreview) { "dist-preview" } elseif ($AllowUnsigned) { "dist-unsigned" } else { "dist" }
 $distPath = Join-Path $root $outputDirectory
 $signingConfigPath = Join-Path $root "src-tauri\.release-signing.json"
 if (Test-Path -LiteralPath $distPath) {
@@ -56,9 +60,32 @@ if (Test-Path -LiteralPath $distPath) {
     if (-not $resolvedDist.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
         throw "Refusing to remove a dist directory outside the project root."
     }
-    Remove-Item -LiteralPath $resolvedDist -Recurse -Force
+    # Portable settings and playback history live beside the EXE. Rebuilding
+    # artifacts must preserve these directories and any unrelated user files.
+    $artifactPattern = "^$([regex]::Escape($englishName))-(Setup|Portable)-.+\.(exe|zip)(\.sha256)?$"
+    Get-ChildItem -LiteralPath $resolvedDist -File |
+        Where-Object { $_.Name -match $artifactPattern -or $_.Name -eq "release-build.json" } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
+} else {
+    New-Item -ItemType Directory -Path $distPath | Out-Null
 }
-New-Item -ItemType Directory -Path $distPath | Out-Null
+
+$originalRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
+$flagSeparator = [string][char]31
+$rustFlags = if ($originalRustFlags) {
+    $originalRustFlags.Split([char]31)
+} elseif ($env:RUSTFLAGS) {
+    $env:RUSTFLAGS -split '\s+' | Where-Object { $_ }
+}
+$pathMappings = @(
+    "--remap-path-prefix=$root=/video-hok"
+    "--remap-path-prefix=$($root.Replace('\','/'))=/video-hok"
+)
+if ($env:USERPROFILE) {
+    $pathMappings += "--remap-path-prefix=$env:USERPROFILE=/build-user"
+    $pathMappings += "--remap-path-prefix=$($env:USERPROFILE.Replace('\','/'))=/build-user"
+}
+$env:CARGO_ENCODED_RUSTFLAGS = (@($rustFlags | Where-Object { $_ }) + $pathMappings) -join $flagSeparator
 
 Push-Location $root
 try {
@@ -136,7 +163,9 @@ try {
         Replace("{{VERSION}}", $version).
         Replace("{{PORTABLE_EXE}}", $portableName).
         Replace("{{PORTABLE_DATA}}", $portableDataName)
-    if ($AllowUnsigned) {
+    if ($PublicPreview) {
+        $portableReadme = "UNSIGNED PUBLIC PREVIEW - Video HOK $version`r`nhttps://github.com/aki-sho/video-hok/blob/v$version/THIRD_PARTY_NOTICES.md`r`n`r`n$portableReadme"
+    } elseif ($AllowUnsigned) {
         $portableReadme = "UNSIGNED LOCAL TEST BUILD - NOT FOR DISTRIBUTION`r`n`r`n$portableReadme"
     }
     [IO.File]::WriteAllText(
@@ -164,9 +193,10 @@ try {
         )
     }
 
-    & (Join-Path $PSScriptRoot "verify-release.ps1") -AllowUnsigned:$AllowUnsigned
+    & (Join-Path $PSScriptRoot "verify-release.ps1") -AllowUnsigned:$unsigned -ArtifactsDirectory $distPath
 }
 finally {
+    $env:CARGO_ENCODED_RUSTFLAGS = $originalRustFlags
     if (Test-Path -LiteralPath $signingConfigPath) {
         Remove-Item -LiteralPath $signingConfigPath -Force
     }

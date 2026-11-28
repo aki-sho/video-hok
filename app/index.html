@@ -3,55 +3,127 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
     <title>Video HOK</title>
-    <script type="module" src="./main.js"></script>
     <link rel="stylesheet" href="./styles.css" />
+    <script type="module" src="./main.js"></script>
   </head>
   <body>
+    <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z" fill="currentColor" stroke="none" /></symbol>
+      <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3" /></symbol>
+      <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 5v14m13-14L9 12l10 7Z" /></symbol>
+      <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 5v14M5 5l10 7-10 7Z" /></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 8V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 9h18l-2 10H5Z" /></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+      <symbol id="i-volume" viewBox="0 0 24 24"><path d="m11 4-6 5H2v6h3l6 5Zm4 4a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14" /></symbol>
+      <symbol id="i-muted" viewBox="0 0 24 24"><path d="m11 4-6 5H2v6h3l6 5Zm5 5 6 6m0-6-6 6" /></symbol>
+      <symbol id="i-fullscreen" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" /></symbol>
+      <symbol id="i-exit-fullscreen" viewBox="0 0 24 24"><path d="M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5" /></symbol>
+      <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3" /></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 4v5h5M3.4 9a9 9 0 1 1-.2 6M12 7v5l3 2" /></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" /></symbol>
+      <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 9l11-2" /><ellipse cx="6" cy="18" rx="3" ry="2.5" /><ellipse cx="17" cy="16" rx="3" ry="2.5" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6" /></symbol>
+    </svg>
+
     <main class="app-shell">
       <header class="topbar">
-        <div class="brand">
+        <div class="brand" aria-label="Video HOK">
           <img src="./icon.png" alt="" class="brand-icon" />
-          <div>
-            <h1>Video HOK</h1>
-            <p id="fileName">ファイルを選択してください</p>
-          </div>
+          <h1><span>VIDEO</span> HOK</h1>
         </div>
-        <label class="icon-button file-button" title="開く">
-          <input id="fileInput" type="file" accept=".mp4,.webm,.mp3,.wav,video/mp4,video/webm,audio/mpeg,audio/wav" />
-          <span aria-hidden="true">📁</span>
-        </label>
+        <span class="header-divider" aria-hidden="true"></span>
+        <p id="fileName" class="file-name" title="">ファイルを選択してください</p>
+        <div class="header-actions">
+          <button id="openFiles" class="text-button open-button" title="ファイルを開く (Ctrl+O)">
+            <svg class="icon"><use href="#i-folder" /></svg><span>開く</span>
+          </button>
+          <button id="togglePlaylist" class="icon-button queue-toggle" title="プレイリスト" aria-label="プレイリストを開く" aria-expanded="false" aria-controls="playlistPanel">
+            <svg class="icon"><use href="#i-list" /></svg><span id="queueBadge" class="queue-badge" hidden>0</span>
+          </button>
+        </div>
+        <input id="fileInput" type="file" accept=".mp4,.webm,.mp3,.wav" multiple hidden />
       </header>
 
-      <section class="player-frame" id="playerFrame">
-        <video id="player" playsinline></video>
-        <button id="closeFullscreen" class="icon-button close-fullscreen" title="通常表示へ戻る" aria-label="通常表示へ戻る">×</button>
-        <footer class="controls">
-          <button id="playPause" class="icon-button primary" title="再生 / 一時停止" aria-label="再生 / 一時停止">▶</button>
-          <div class="time-block">
-            <span id="currentTime">00:00</span>
-            <input id="seek" type="range" min="0" max="1000" value="0" step="1" aria-label="シーク" />
-            <span id="duration">00:00</span>
+      <div class="workspace" id="workspace">
+        <section class="player-frame" id="playerFrame" aria-label="メディアプレイヤー">
+          <div class="stage" id="stage">
+            <video id="player" playsinline></video>
+            <div id="emptyState" class="empty-state">
+              <div class="empty-emblem"><svg class="icon"><use href="#i-play" /></svg></div>
+              <h2>ここにファイルをドロップ</h2>
+              <p>MP4 <span>·</span> WebM <span>·</span> MP3 <span>·</span> WAV</p>
+              <button id="emptyOpen" class="text-button empty-open"><svg class="icon"><use href="#i-plus" /></svg>ファイルを開く</button>
+            </div>
+            <div id="audioArtwork" class="audio-artwork" hidden>
+              <div class="audio-disc"><svg class="icon"><use href="#i-music" /></svg></div>
+              <p id="audioName"></p><span>AUDIO</span>
+            </div>
+            <div id="fileDetails" class="file-details" hidden></div>
+            <button id="closeFullscreen" class="icon-button close-fullscreen" title="通常表示へ戻る" aria-label="通常表示へ戻る"><svg class="icon"><use href="#i-close" /></svg></button>
+            <div id="resumeNotice" class="resume-notice" hidden>
+              <svg class="icon"><use href="#i-history" /></svg><span id="resumeText"></span>
+              <button id="restartPlayback">最初から</button>
+            </div>
+            <div id="status" class="status-toast" role="status" aria-live="polite" hidden></div>
           </div>
-          <div class="volume-control">
-            <button id="mute" class="icon-button" title="ミュート" aria-label="ミュート">🔊</button>
-            <input id="volume" type="range" min="0" max="1" value="0.8" step="0.01" aria-label="音量" />
-            <output id="volumeValue" for="volume" aria-label="現在の音量">80</output>
+
+          <footer class="controls">
+            <div class="seek-row">
+              <span id="currentTime" class="time">00:00</span>
+              <div class="seek-track">
+                <progress id="seekProgress" max="10000" value="0" aria-hidden="true"></progress>
+                <input id="seek" type="range" min="0" max="10000" value="0" step="1" aria-label="再生位置" disabled />
+              </div>
+              <span id="duration" class="time">00:00</span>
+            </div>
+            <div class="controlbar">
+              <div class="transport">
+                <button id="previousTrack" class="icon-button" title="前のファイル" aria-label="前のファイル" disabled><svg class="icon"><use href="#i-prev" /></svg></button>
+                <button id="playPause" class="icon-button primary" title="再生 (Space)" aria-label="再生"><svg class="icon"><use href="#i-play" /></svg></button>
+                <button id="nextTrack" class="icon-button" title="次のファイル" aria-label="次のファイル" disabled><svg class="icon"><use href="#i-next" /></svg></button>
+              </div>
+              <div class="ab-control" aria-label="A–B区間リピート">
+                <button id="markA" class="point-button" title="現在位置をA点に設定 (A)" disabled><span>A</span><output id="pointA">—:—</output></button>
+                <span class="ab-connector" aria-hidden="true">—</span>
+                <button id="markB" class="point-button" title="現在位置をB点に設定 (B)" disabled><span>B</span><output id="pointB">—:—</output></button>
+                <button id="toggleLoop" class="icon-button loop-toggle" title="A–Bリピート (L)" aria-label="A–Bリピート" aria-pressed="false" disabled><svg class="icon"><use href="#i-repeat" /></svg></button>
+                <button id="clearLoop" class="icon-button subtle" title="A–Bの設定を解除" aria-label="A–Bの設定を解除" disabled><svg class="icon"><use href="#i-close" /></svg></button>
+              </div>
+              <div class="playback-tools">
+                <div class="volume-control">
+                  <button id="mute" class="icon-button" title="ミュート" aria-label="ミュート" aria-pressed="false"><svg class="icon"><use href="#i-volume" /></svg></button>
+                  <input id="volume" type="range" min="0" max="1" value="0.8" step="0.01" aria-label="音量" />
+                  <output id="volumeValue" for="volume">80</output>
+                </div>
+                <select id="playbackRate" class="speed-select" aria-label="再生速度" title="再生速度">
+                  <option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1.0×</option><option value="1.5">1.5×</option><option value="2">2.0×</option>
+                </select>
+                <button id="fullscreen" class="icon-button" title="フルスクリーン (F)" aria-label="フルスクリーン"><svg class="icon"><use href="#i-fullscreen" /></svg></button>
+              </div>
+            </div>
+          </footer>
+        </section>
+
+        <button id="playlistBackdrop" class="playlist-backdrop" aria-label="プレイリストを閉じる" hidden></button>
+        <aside id="playlistPanel" class="playlist-panel" aria-label="プレイリスト" hidden>
+          <div class="playlist-heading"><h2>プレイリスト <span id="queueCount">0</span></h2><button id="closePlaylist" class="icon-button subtle" title="プレイリストを閉じる" aria-label="プレイリストを閉じる"><svg class="icon"><use href="#i-close" /></svg></button></div>
+          <p class="playlist-caption">終了後は次のファイルを自動再生</p>
+          <div id="queueEmpty" class="queue-empty"><svg class="icon"><use href="#i-list" /></svg><p>ファイルを追加して<br />自分だけの再生リストを。</p></div>
+          <ol id="playlistList" class="playlist-list" aria-label="再生するファイル"></ol>
+          <div class="playlist-footer">
+            <button id="addFiles" class="text-button add-files"><svg class="icon"><use href="#i-plus" /></svg>追加</button>
+            <button id="clearQueue" class="icon-button subtle" title="プレイリストを空にする" aria-label="プレイリストを空にする" disabled><svg class="icon"><use href="#i-trash" /></svg></button>
+            <button id="clearHistory" class="icon-button subtle" title="保存した再生位置をすべて消去" aria-label="再生履歴を消去"><svg class="icon"><use href="#i-history" /></svg></button>
           </div>
-          <div class="speed-control">
-            <input id="playbackRate" type="range" min="0" max="4" value="2" step="1" list="playbackRates" aria-label="再生速度" />
-            <datalist id="playbackRates">
-              <option value="0"></option>
-              <option value="1"></option>
-              <option value="2"></option>
-              <option value="3"></option>
-              <option value="4"></option>
-            </datalist>
-            <output id="playbackRateValue" for="playbackRate" aria-label="現在の再生速度">1.0×</output>
-          </div>
-          <button id="fullscreen" class="icon-button" title="フルスクリーン" aria-label="フルスクリーン">⛶</button>
-        </footer>
-      </section>
+          <p class="history-note">再び開くと、前回の続きから。</p>
+        </aside>
+
+        <div id="dropOverlay" class="drop-overlay" hidden aria-hidden="true"><div><svg class="icon"><use href="#i-folder" /></svg><strong>ドロップして追加</strong><span>プレイヤーに落とすと、すぐに再生</span></div></div>
+      </div>
     </main>
   </body>
 </html>

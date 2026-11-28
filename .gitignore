@@ -2,6 +2,7 @@
 /dist/
 /dist-portable/
 /dist-unsigned/
+/dist-preview/
 /.release-stage/
 /.release-test/
 /src-tauri/target/

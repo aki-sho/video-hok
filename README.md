@@ -1,15 +1,25 @@
 # Video HOK
 
-> 最新バージョン: 1.0.1（2026-10-31）。ローカルの未公開変更を反映し、ソースと配布物を揃えた同期リリースです。
+> v1.1.0 プレビュー。プレイリスト、続きから再生、A–Bリピートとコンパクトな新デザインに対応。
 
 Video HOK (`video-hok`) は、TauriとHTML/CSS/JavaScriptで作られた
 Windows向けのシンプルなメディアプレイヤーです。
 
-現在のバージョン: `1.0.1`
+現在のバージョン: `1.1.0`
+
+## ダウンロード
+
+Windows x64向けの単体EXE、インストーラー、説明書付きのZIPを配布しています。単体EXEはダブルクリックで起動できます。v1.1.0のプレビューは未署名です。[GitHubのv1.1.0リリース](https://github.com/aki-sho/video-hok/releases/tag/v1.1.0)
+
+Windows側にMicrosoft Edge WebView2 Runtimeが必要です。第三者ライセンス資料は同じリリースページから取得できます。
 
 ## 主な機能
 
 - MP4、WebM、MP3、WAVファイルの再生
+- ウィンドウへのドラッグ＆ドロップ、複数ファイル選択
+- 最大200件のプレイリスト、前後の移動、終了後の連続再生
+- 同じファイルを再び開くと前回の再生位置を復元、履歴の一括消去
+- A点・B点を指定した区間リピート
 - 再生、一時停止、シーク、音量、ミュート、再生速度、フルスクリーン操作
 - キーボード操作
   - `Space`: 再生・一時停止
@@ -17,8 +27,35 @@ Windows向けのシンプルなメディアプレイヤーです。
   - `左矢印`: 5秒戻る
   - `上矢印`: 音量を1上げる
   - `下矢印`: 音量を1下げる
+  - `Ctrl+O`: ファイルを開く
+  - `A` / `B`: 現在位置をA点・B点に設定（B点の設定でリピート開始）
+  - `L`: A–Bリピートの切り替え
+  - `F`: フルスクリーンの切り替え
 - 元動画のアスペクト比を維持
 - インストール版とポータブル版のデータ保存先を分離
+
+## 再生リストと続きから再生
+
+上部の「開く」やプレイヤーへのドロップでは、選択したファイルを追加して再生します。
+右上のリストボタンでプレイリストを開閉でき、パネル内の「追加」やパネルへのドロップでは
+現在の再生を続けながらファイルを追加します。同じファイルは重複登録しません。
+各行の×で個別に外し、ごみ箱ボタンでリストを空にできます。
+
+プレイリストは起動中のみ保持します。再生位置は約5秒ごと、一時停止・シーク・ファイル切り替え・
+ウィンドウを閉じる際に保存し、次回、同じファイルを開くと復元します。
+復元時の「最初から」で先頭に戻せます。再生済みの終端付近は次回先頭から再生します。
+履歴ボタンで保存位置を一括消去できます（現在のファイルは、切り替えるまで再保存しません）。
+
+履歴は最大200件で、ファイル名・サイズ・更新日時から作った識別子と再生位置を保存します。
+フルパスやメディア本体は保存しません。ファイル名や更新日時が変わると別のファイルとして扱います。
+履歴はデータフォルダの`data/playback-history.json`へ保存します。
+
+## A–Bリピート
+
+再生位置を合わせて「A」、終了位置で「B」を押すと、その区間を繰り返します。
+リピートボタンで一時的に切り替え、×でA・B両方を解除します。
+リピート中のシークも区間内に収まり、ファイルを切り替えると区間設定は解除されます。
+B点はA点より0.25秒以上後に指定してください。
 
 ## データの保存場所
 
@@ -109,15 +146,31 @@ npm run verify:release:unsigned
 ```
 
 未署名の確認用ファイルは`dist-unsigned`へ出力され、正式配布用の`dist`と分離します。
+公開プレビュー用ファイルは `npm run release:windows:preview` で `dist-preview` に出力します。
+`start.bat`は現在のバージョンのポータブルEXEを、`dist`、`dist-preview`、`dist-unsigned`の順に探して起動します。再ビルド時もポータブル版のデータフォルダは保持します。
 `npm run build`や`npm run portable:build`による単体ビルドも、正式配布の署名検証を
 実行しません。正式配布には`release:windows`を使用してください。
 
 セキュリティ改修の検証:
 
 ```powershell
+npm test
 cargo test --manifest-path src-tauri/Cargo.toml --locked
 npm run test:release
 ```
+
+Windowsでの実アプリ検証（Node.js 24以降とWebView2が必要）:
+
+```powershell
+cargo build --manifest-path src-tauri/Cargo.toml --features portable --locked
+npm run test:player
+# または生成済みのポータブルEXEを指定
+npm run test:player -- dist-unsigned/video-hok-Portable-1.1.0.exe
+```
+
+ドロップ、連続再生、終了・再起動後の復元、A–Bリピート、履歴消去、CSP、
+360px幅からの画面配置を検証し、`artifacts`へ画面キャプチャを保存します。
+テストは専用の一時データ領域で実行します。
 
 `test:release`は`dist-unsigned`の確認用ビルドを使い、未署名の正式配布、
 チェックサム不一致、ZIP内EXEの差し替え、重複エントリ、署名者やタイムスタンプの
@@ -127,25 +180,25 @@ npm run test:release
 
 ```text
 dist\
-├─ video-hok-Setup-1.0.1.exe
-├─ video-hok-Setup-1.0.1.exe.sha256
-├─ video-hok-Portable-1.0.1.exe
-├─ video-hok-Portable-1.0.1.exe.sha256
-├─ video-hok-Portable-1.0.1.zip
-└─ video-hok-Portable-1.0.1.zip.sha256
+├─ video-hok-Setup-1.1.0.exe
+├─ video-hok-Setup-1.1.0.exe.sha256
+├─ video-hok-Portable-1.1.0.exe
+├─ video-hok-Portable-1.1.0.exe.sha256
+├─ video-hok-Portable-1.1.0.zip
+└─ video-hok-Portable-1.1.0.zip.sha256
 ```
 
 ポータブルZIPの内容:
 
 ```text
-video-hok-Portable-1.0.0\
-├─ video-hok-Portable-1.0.1.exe
+video-hok-Portable-1.1.0\
+├─ video-hok-Portable-1.1.0.exe
 └─ README.txt
 ```
 
 ## GitHub Release
 
-リリースタグは`v1.0.0`です。配布ファイルはGitHub Releaseに添付し、
+リリースタグは`v1.1.0`です。配布ファイルはGitHub Releaseに添付し、
 Gitリポジトリには直接保存していません。
 
 プロジェクト: https://github.com/aki-sho/video-hok
