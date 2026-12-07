@@ -1,6 +1,6 @@
 # Video HOK Privacy Policy
 
-Applies to version 1.1.1. Publisher: aki-sho.
+Applies to version 1.1.2. Publisher: aki-sho.
 
 Video HOK reads media you choose or drop onto the player to play it on your device. It has no account sign-in. Its application code does not send media, filenames, full paths, or playback history to the publisher, and does not implement advertising or publisher analytics.
 

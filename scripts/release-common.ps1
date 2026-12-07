@@ -99,10 +99,17 @@ function Initialize-ReleaseAssets([string]$Stage, [string]$NsisSourceArchive, [s
     Copy-Item -LiteralPath (Join-Path $ReleaseRoot 'app') -Destination $frontend -Recurse
     $legal = Join-Path $frontend 'legal'
     [void][IO.Directory]::CreateDirectory($legal)
+    $supportFiles = @('PRIVACY.ja.md','PRIVACY.en.md','SUPPORT.md')
     foreach ($name in $ReleaseLegalFiles) { Copy-Item -LiteralPath (Join-Path $ReleaseRoot $name) -Destination $legal }
-    foreach ($name in @('PRIVACY.ja.md','PRIVACY.en.md','SUPPORT.md')) {
+    foreach ($name in $supportFiles) {
         Copy-Item -LiteralPath (Join-Path $ReleaseRoot "docs/$name") -Destination $legal
     }
+    $documents = @{}
+    foreach ($name in $ReleaseLegalFiles + $supportFiles) {
+        $documents[$name] = [IO.File]::ReadAllText((Join-Path $legal $name))
+    }
+    $module = 'export default ' + ($documents | ConvertTo-Json -Compress) + ';'
+    [IO.File]::WriteAllText((Join-Path $frontend 'legal-documents.js'), $module, [Text.UTF8Encoding]::new($false))
     $parameters = @{ OutputDirectory = $legal; IncludeNsis = $IncludeNsis }
     if ($NsisSourceArchive) { $parameters.NsisSourceArchive = $NsisSourceArchive }
     $notices = & (Join-Path $PSScriptRoot 'third-party-notices.ps1') @parameters

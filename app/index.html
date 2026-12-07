@@ -129,14 +129,20 @@
     </main>
     <dialog id="legalDialog" class="legal-dialog" aria-labelledby="legalHeading">
       <h2 id="legalHeading">利用条件・配布資料</h2>
-      <ul>
-        <li><a href="./legal/EULA.txt" download>利用許諾 EULA</a></li>
-        <li><a href="./legal/LICENSE" download>本体ライセンス</a></li>
-        <li><a href="./legal/third-party-notices.zip" download>第三者ライセンス・対応ソース</a></li>
-        <li><a href="./legal/PRIVACY.ja.md" download>プライバシーポリシー</a> · <a href="./legal/PRIVACY.en.md" download lang="en">Privacy policy</a></li>
-        <li><a href="./legal/SUPPORT.md" download>サポート案内</a></li>
+      <ul id="legalMenu" class="legal-menu">
+        <li><button type="button" class="text-button" data-legal-document="EULA.txt">利用許諾 EULA</button></li>
+        <li><button type="button" class="text-button" data-legal-document="LICENSE">本体ライセンス</button></li>
+        <li><button type="button" class="text-button" data-legal-document="THIRD_PARTY_NOTICES.md">第三者ライセンス・対応ソース</button></li>
+        <li><button type="button" class="text-button" data-legal-document="PRIVACY.ja.md">プライバシーポリシー</button></li>
+        <li><button type="button" class="text-button" data-legal-document="PRIVACY.en.md" lang="en">Privacy policy</button></li>
+        <li><button type="button" class="text-button" data-legal-document="SUPPORT.md">サポート案内</button></li>
       </ul>
-      <button id="closeLegal" class="text-button" autofocus>閉じる</button>
+      <pre id="legalText" class="legal-text" role="region" aria-labelledby="legalHeading" tabindex="0" hidden></pre>
+      <div class="legal-actions">
+        <button id="backLegal" type="button" class="text-button" hidden>一覧に戻る</button>
+        <a id="legalSources" class="text-button" href="./legal/third-party-notices.zip" download hidden>対応ソース・通知原文（ZIP）を保存</a>
+        <button id="closeLegal" type="button" class="text-button" autofocus>閉じる</button>
+      </div>
     </dialog>
   </body>
 </html>

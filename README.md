@@ -4,9 +4,9 @@ Video HOK は Windows x64 向けのローカルメディアプレイヤーです
 
 ## 配布状況
 
-**1.1.1 は正式公開候補です。** 署名・公開審査を完了するまで、ローカルの未署名セットはテスト用途に限ります。
+**1.1.2 は公開プレビューです。** GitHub では自己署名の Windows x64 ビルドを配布します。
 
-- 現在の公開プレビューは [v1.1.0](https://github.com/aki-sho/video-hok/releases/tag/v1.1.0) です。
+- 最新の公開プレビューは [v1.1.2](https://github.com/aki-sho/video-hok/releases/tag/v1.1.2) です。以前の公開プレビューは [v1.1.0](https://github.com/aki-sho/video-hok/releases/tag/v1.1.0) です。
 - [v1.0.1](https://github.com/aki-sho/video-hok/releases/tag/v1.0.1) と [v1.0.0](https://github.com/aki-sho/video-hok/releases/tag/v1.0.0) は旧版です。GitHub の latest が指す v1.0.1 の ZIP にはローカルテスト用という表示があります。
 - 正式公開時に署名付き候補と版対応の第三者資料を公開し、正式版のリンクと latest をその版に揃えます。Source code ZIP／tar.gz はタグのソースです。アプリのダウンロードは Setup EXE、Portable EXE、Portable ZIP を選びます。
 
@@ -24,7 +24,7 @@ Video HOK は Windows x64 向けのローカルメディアプレイヤーです
 | ポータブル版 | EXE と同じ場所の video-hok-PortableData |
 | Store MSIX | パッケージ化されたユーザーの LocalAppData 内の video-hok-Store |
 
-設定・履歴・WebView2 データは保存先ごとに分かれます。1.1.1 同士で同じ保存先を使う2つ目の起動は拒否します。設定は置換前にバックアップされ、破損ファイルは次に設定を保存する際にも復旧用に退避されます。ポータブル版の更新は旧版を閉じてから EXE を入れ替え、同じ場所のデータフォルダを保持してください。
+設定・履歴・WebView2 データは保存先ごとに分かれます。同じデータフォルダを使う2つ目の起動は拒否します。設定は置換前にバックアップされ、破損ファイルは次に設定を保存する際にも復旧用に退避されます。ポータブル版の更新は旧版を閉じてから EXE を入れ替え、同じ場所のデータフォルダを保持してください。
 
 ## 開発と検証
 
@@ -46,9 +46,9 @@ NSIS 3.13 の対応ソースを取得し、環境変数 VIDEO_HOK_NSIS_SOURCE �
 
     npm run release:windows:unsigned
     npm run test:release
-    npm run test:player -- dist-unsigned/1.1.1/video-hok-Portable-1.1.1.exe
+    npm run test:player -- dist-unsigned/1.1.2/video-hok-Portable-1.1.2.exe
 
-公開プレビュー用の release:windows:preview は dist-preview/1.1.1、未署名ローカルテスト用は dist-unsigned/1.1.1 に出力します。署名付き候補は dist/1.1.1 に出力します。既存の宛先を上書きせず、別の出力先は -OutputDirectory で指定できます。一時領域で一式を検証してから出力します。start.bat は当該版の署名付き候補、プレビュー、ローカルテストの順に探します。
+公開プレビュー用の release:windows:preview は dist-preview/1.1.2、未署名ローカルテスト用は dist-unsigned/1.1.2 に出力します。署名付き候補は dist/1.1.2 に出力します。既存の宛先を上書きせず、別の出力先は -OutputDirectory で指定できます。一時領域で一式を検証してから出力します。start.bat は当該版の署名付き候補、プレビュー、ローカルテストの順に探します。
 
 直接配布の正式候補は Git のクリーンなチェックアウト、認証局発行の OV 署名証明書、およびアクセス可能な保護鍵が必要です。証明書の拇印を VIDEO_HOK_SIGNING_THUMBPRINT、必要に応じて証明書ストアを VIDEO_HOK_SIGNING_STORE（CurrentUser または LocalMachine）、SignTool のパスを VIDEO_HOK_SIGNTOOL_PATH に指定します。タイムスタンプは RFC 3161・SHA-256 を使用し、VIDEO_HOK_TIMESTAMP_URL でサービスを切り替えられます。秘密鍵、パスワード、認証情報はリポジトリや成果物に保存しません。
 
@@ -68,16 +68,18 @@ Partner Center の製品 ID・発行元を環境変数に指定します。
 | VIDEO_HOK_STORE_PUBLISHER_DISPLAY_NAME | Product identity の発行元表示名 |
 
     npm run release:store
-    npm run verify:store -- -Package dist-store/1.1.1/video-hok-Store-1.1.1-x64.msix
+    npm run verify:store -- -Package dist-store/1.1.2/video-hok-Store-1.1.2-x64.msix
     npm run test:wack -- -PackageFullName <テスト環境でインストールした実パッケージのフルネーム>
 
-ソーススナップショットでのローカル検証は `npm run release:store -- -Candidate` を実行します。出力先は `dist-store-candidate/1.1.1` です。提出用の `npm run release:store` はクリーンな Git チェックアウトから実行します。プライバシーポリシーの公開 HTTPS URL は Partner Center の掲載情報に設定します。
+ソーススナップショットでのローカル検証は `npm run release:store -- -Candidate` を実行します。出力先は `dist-store-candidate/1.1.2` です。提出用の `npm run release:store` はクリーンな Git チェックアウトから実行します。プライバシーポリシーの公開 HTTPS URL は Partner Center の掲載情報に設定します。
 
 Microsoft の署名前の提出用パッケージとして出力します。ローカルのインストール・WACK 検証は、開発用署名または Store が提供する検証用パッケージを使った専用環境で行います。WACK の結果に加え、WebView2、ローカル保存、インストール・更新・削除を検証します。パッケージ ID の照合、価格・市場・年齢区分、審査・公開は Partner Center で管理します。[掲載原稿](packaging/store/LISTING.md)
 
 Windows の GitHub Actions は PR、main、タグ、手動実行で静的解析と未署名テストセットを検証します。署名鍵の使用と正式公開は Actions の対象外です。
 
 ## 利用条件・問い合わせ
+
+プレイリストの「利用条件」から、各資料をアプリ内で読めます。第三者ライセンスの画面では、対応ソースと通知原文の ZIP も保存できます。
 
 - [本体ライセンス](LICENSE) · [利用許諾契約](EULA.txt) · [第三者ライセンス](THIRD_PARTY_NOTICES.md) · [素材の来歴](docs/ASSETS.md)
 - [プライバシー（日本語）](docs/PRIVACY.ja.md) · [Privacy Policy (English)](docs/PRIVACY.en.md) · [サポート](docs/SUPPORT.md)

@@ -245,8 +245,22 @@ try {
   await screenshot("store-playlist.png", 1440, 900);
   await click("#showLegal");
   assert.equal(await evaluate(() => document.querySelector("#legalDialog").open), true);
-  assert.ok(await evaluate(() => [...document.querySelectorAll("#legalDialog a")].some((link) =>
-    link.getAttribute("href").endsWith("-third-party-notices.zip"))), "The packaged standalone EXE has no notice download.");
+  const legalFiles = ["EULA.txt", "LICENSE", "THIRD_PARTY_NOTICES.md",
+    "docs/PRIVACY.ja.md", "docs/PRIVACY.en.md", "docs/SUPPORT.md"];
+  for (const file of legalFiles) {
+    const name = file.split("/").pop();
+    const selector = `#legalMenu button[data-legal-document="${name}"]`;
+    const expected = readFileSync(join(root, file), "utf8").replace(/^\uFEFF/, "");
+    await click(selector);
+    await until(() => evaluate(`document.querySelector("#legalText").textContent === ${JSON.stringify(expected)}`),
+      `The packaged app did not display ${name} inside the dialog.`);
+    assert.equal(await evaluate(() => document.querySelector("#legalText").hidden), false);
+    assert.equal(await evaluate(() => document.querySelector("#legalSources").hidden), name !== "THIRD_PARTY_NOTICES.md");
+    await click("#backLegal");
+    assert.equal(await evaluate(`document.activeElement.matches(${JSON.stringify(selector)})`), true);
+  }
+  assert.ok(await evaluate(() => document.querySelector("#legalSources").getAttribute("href").endsWith("-third-party-notices.zip")),
+    "The packaged standalone EXE has no corresponding source archive.");
   await click("#closeLegal");
   await click("#closePlaylist");
   await screenshot("player-compact.png", 360, 420);

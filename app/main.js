@@ -9,6 +9,14 @@ const fileInput = $("fileInput");
 const playlistPanel = $("playlistPanel");
 const narrowPlaylist = matchMedia("(max-width: 760px)");
 const configControls = [$("volume"), $("mute"), $("playbackRate")];
+const legalDialog = $("legalDialog");
+const legalHeading = $("legalHeading");
+const legalMenu = $("legalMenu");
+const legalText = $("legalText");
+const legalBack = $("backLegal");
+const legalSources = $("legalSources");
+const legalMenuTitle = legalHeading.textContent;
+let legalSelection;
 let config = { volume: 0.8, muted: false, playbackRate: 1 };
 let history = {};
 let historyUnavailable = false;
@@ -507,6 +515,41 @@ async function loadPreferences() {
   applyConfig(); updateHistoryButton();
   configControls.forEach((control) => { control.disabled = false; });
 }
+function showLegalMenu() {
+  const previous = legalSelection;
+  legalSelection = undefined;
+  legalHeading.textContent = legalMenuTitle;
+  legalMenu.hidden = false;
+  legalText.hidden = true;
+  legalBack.hidden = true;
+  legalSources.hidden = true;
+  if (legalDialog.open) previous?.focus();
+}
+
+async function showLegalDocument(button) {
+  legalSelection = button;
+  legalHeading.textContent = button.textContent;
+  legalMenu.hidden = true;
+  legalText.textContent = "読み込み中…";
+  legalText.lang = button.lang || "ja";
+  legalText.hidden = false;
+  legalText.scrollTop = 0;
+  legalBack.hidden = false;
+  legalSources.hidden = button.dataset.legalDocument !== "THIRD_PARTY_NOTICES.md";
+  legalText.focus();
+
+  let text;
+  try {
+    const { default: documents } = await import("./legal-documents.js");
+    text = documents[button.dataset.legalDocument];
+  } catch (error) {
+    console.error("Could not load the packaged legal documents", error);
+  }
+  if (legalDialog.open && legalSelection === button) {
+    legalText.textContent = text ?? "資料を表示できませんでした。";
+  }
+}
+
 const ready = loadPreferences();
 
 $("openFiles").addEventListener("click", () => openPicker("open"));
@@ -516,8 +559,16 @@ fileInput.addEventListener("change", () => { const files = Array.from(fileInput.
 $("togglePlaylist").addEventListener("click", () => setPlaylistOpen(playlistPanel.hidden));
 $("closePlaylist").addEventListener("click", () => setPlaylistOpen(false, true));
 $("playlistBackdrop").addEventListener("click", () => setPlaylistOpen(false, true));
-$("showLegal").addEventListener("click", () => $("legalDialog").showModal());
-$("closeLegal").addEventListener("click", () => $("legalDialog").close());
+$("showLegal").addEventListener("click", () => {
+  showLegalMenu();
+  legalDialog.showModal();
+});
+legalMenu.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-legal-document]");
+  if (button) void showLegalDocument(button);
+});
+legalBack.addEventListener("click", showLegalMenu);
+$("closeLegal").addEventListener("click", () => legalDialog.close());
 $("clearQueue").addEventListener("click", () => {
   ingestionAbort.abort();
   ingestionAbort = new AbortController();
@@ -580,7 +631,7 @@ document.addEventListener("drop", (event) => {
 window.addEventListener("blur", () => { dragDepth = 0; $("dropOverlay").hidden = true; });
 
 document.addEventListener("keydown", (event) => {
-  if ($("legalDialog").open || event.isComposing) return;
+  if (legalDialog.open || event.isComposing) return;
   const key = event.key.toLowerCase();
   if (key === "escape" && !playlistPanel.hidden && !document.fullscreenElement) {
     event.preventDefault();
