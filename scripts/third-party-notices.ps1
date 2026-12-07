@@ -2,7 +2,8 @@
 [CmdletBinding()]
 param(
     [string]$NsisSourceArchive,
-    [string]$OutputDirectory
+    [string]$OutputDirectory,
+    [switch]$IncludeNsis
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,18 +11,23 @@ $project = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $manifest = Join-Path $project 'src-tauri/Cargo.toml'
 $platform = 'x86_64-pc-windows-msvc'
 $version = (Get-Content -Raw -LiteralPath (Join-Path $project 'package.json') | ConvertFrom-Json).version
-if (!$OutputDirectory) { $OutputDirectory = Join-Path $project 'dist-unsigned/notices' }
-if (!$NsisSourceArchive) {
-    $NsisSourceArchive = Join-Path $project 'dist-unsigned/notices/archives/nsis-3.11-src.tar.bz2'
-}
-$nsis = Get-Item -LiteralPath $NsisSourceArchive
-if ($nsis.Name -ne 'nsis-3.11-src.tar.bz2' -or
-    (Get-FileHash -LiteralPath $nsis.FullName -Algorithm SHA256).Hash -ne
-        '19e72062676ebdc67c11dc032ba80b979cdbffd3886c60b04bb442cdd401ff4b') {
-    throw 'Tauri CLI 2.11.4 のセットアップに対応する NSIS 3.11 の公式ソースを指定してください。'
+if (!$OutputDirectory) { $OutputDirectory = Join-Path $project 'artifacts/notices' }
+$nsis = $null
+if ($IncludeNsis) {
+    if (!$NsisSourceArchive) { throw 'Set VIDEO_HOK_NSIS_SOURCE to the verified NSIS 3.13 source archive.' }
+    $nsis = Get-Item -LiteralPath $NsisSourceArchive
+    $sourceHashes = @{
+        'nsis-3.13-src.tar.bz2' = 'a8ffe024602d46b6d766f9e1ce30c324ad2a24daeacd3efc2642d436a0c157ac'
+        'nsis-3.13-v313-source.zip' = '649b8c2a9c856fa8116cf0e2d6d91492acf3922d7dde10736e5742a178c8b22d'
+    }
+    if (!$sourceHashes.ContainsKey($nsis.Name) -or
+        (Get-FileHash -LiteralPath $nsis.FullName -Algorithm SHA256).Hash -ne $sourceHashes[$nsis.Name]) {
+        throw 'Supply the matching NSIS 3.13 source archive (upstream distribution or official v313 mirror snapshot).'
+    }
 }
 [void][IO.Directory]::CreateDirectory($OutputDirectory)
 $destination = Join-Path $OutputDirectory "video-hok-$version-third-party-notices.zip"
+if (Test-Path -LiteralPath $destination) { throw "Notice archive already exists: $destination" }
 $pending = Join-Path $OutputDirectory ([guid]::NewGuid().ToString() + '.zip')
 
 $tree = & cargo tree --offline --locked --manifest-path $manifest --target $platform --edges normal --prefix none --format '{p}'
@@ -51,17 +57,11 @@ foreach ($section in $lock -split '(?m)^\[\[package\]\]') {
 
 $extra = Join-Path $project 'third-party'
 # Source packages without the root license text of their upstream project.
-$unicLicenses = @('unic-0.9.0-LICENSE-MIT.txt', 'unic-0.9.0-LICENSE-APACHE.txt')
 $workspaceLicenses = @{
-    'alloc-stdlib@0.2.4' = 'alloc-stdlib-0.2.4-LICENSE.txt'
-    'selectors@0.36.1' = 'selectors-0.36.1-LICENSE.txt'
-    'unic-char-property@0.9.0' = $unicLicenses
-    'unic-char-range@0.9.0' = $unicLicenses
-    'unic-common@0.9.0' = $unicLicenses
-    'unic-ucd-ident@0.9.0' = @('unic-ucd-ident-0.9.0-LICENSE-MIT.txt', 'unic-ucd-ident-0.9.0-LICENSE-APACHE.txt')
-    'unic-ucd-version@0.9.0' = $unicLicenses
-    'webview2-com@0.38.2' = 'webview2-com-0.38.2-LICENSE.txt'
-    'webview2-com-sys@0.38.2' = 'webview2-com-0.38.2-LICENSE.txt'
+    'alloc-stdlib@0.3.0' = 'alloc-stdlib-0.3.0-LICENSE.txt'
+    'selectors@0.41.0' = 'MPL-2.0.txt'
+    'webview2-com@0.39.1' = 'webview2-com-0.39.1-LICENSE.txt'
+    'webview2-com-sys@0.39.1' = 'webview2-com-0.39.1-LICENSE.txt'
     'webview2-com-macros@0.8.1' = 'webview2-com-macros-0.8.1-LICENSE.txt'
 }
 
@@ -70,7 +70,9 @@ $index.Add("Package`tVersion`tLicense`tUpstream package")
 $archive = [IO.Compression.ZipFile]::Open($pending, [IO.Compression.ZipArchiveMode]::Create)
 try {
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, (Join-Path $project 'THIRD_PARTY_NOTICES.md'), 'THIRD_PARTY_NOTICES.md')
-    foreach ($file in Get-ChildItem -LiteralPath $extra -File | Sort-Object Name) {
+    foreach ($file in Get-ChildItem -LiteralPath $extra -File | Where-Object {
+        $_.Name -like 'Microsoft-WebView2-*' -or ($IncludeNsis -and $_.Name -match '^(NSIS-|nsis-tauri-utils-)')
+    } | Sort-Object Name) {
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, "distribution/$($file.Name)")
     }
     foreach ($dependency in $dependencies) {
@@ -97,11 +99,13 @@ try {
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $crate, "source/$label.crate")
         }
     }
-    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $nsis.FullName, "source/$($nsis.Name)")
+    if ($nsis) {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $nsis.FullName, "source/$($nsis.Name)")
+    }
     $writer = [IO.StreamWriter]::new($archive.CreateEntry('rust-dependencies.tsv').Open(), [Text.UTF8Encoding]::new($false))
     try { $writer.WriteLine(($index -join "`n")) } finally { $writer.Dispose() }
     $archive.Dispose()
-    [IO.File]::Move($pending, $destination, $true)
+    [IO.File]::Move($pending, $destination)
 } finally {
     $archive.Dispose()
     if ([IO.File]::Exists($pending)) { [IO.File]::Delete($pending) }

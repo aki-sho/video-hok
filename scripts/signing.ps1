@@ -106,5 +106,7 @@ function Invoke-WindowsSigning {
     $arguments += $resolvedFile
     & $Options.SignToolPath @arguments
     if ($LASTEXITCODE -ne 0) { throw "SignTool failed for $resolvedFile (exit $LASTEXITCODE)." }
+    & $Options.SignToolPath 'verify' '/pa' '/all' '/tw' $resolvedFile
+    if ($LASTEXITCODE -ne 0) { throw "SignTool could not verify the complete timestamped signature for $resolvedFile." }
     Assert-ReleaseSignature -Path $resolvedFile -ExpectedThumbprint $Options.Thumbprint
 }

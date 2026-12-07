@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:net";
-import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, readFileSync, existsSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, copyFileSync, writeFileSync, readFileSync, existsSync, realpathSync, utimesSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { resolve, join, sep } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -81,7 +82,7 @@ async function launch() {
     return result.result.value;
   };
   await call("Runtime.enable");
-  await until(() => evaluate(() => Boolean(window.__TAURI__?.core?.invoke) && document.querySelector("#volumeValue")?.textContent === "80"), "The app did not finish initializing.");
+  await until(() => evaluate(() => Boolean(window.__TAURI__?.core?.invoke) && document.querySelector("#volume")?.disabled === false && document.querySelector("#playPause")?.hasAttribute("aria-label")), "The app did not finish initializing.");
 }
 
 async function click(selector) {
@@ -121,6 +122,38 @@ async function closeApp() {
   execFileSync("powershell.exe", ["-NoProfile", "-Command", `(Get-Process -Id ${app.pid}).CloseMainWindow() | Out-Null`], { windowsHide: true });
   await Promise.race([exitPromise, delay(10000).then(() => { throw new Error("The close handler did not finish."); })]);
   socket.close(); socket = null; app = null;
+}
+
+async function key(key, code, windowsVirtualKeyCode, modifiers = 0) {
+  const options = { key, code, windowsVirtualKeyCode, modifiers };
+  await call("Input.dispatchKeyEvent", { type: "rawKeyDown", ...options });
+  await call("Input.dispatchKeyEvent", { type: "keyUp", ...options });
+}
+
+async function cleanFixture() {
+  const resolved = realpathSync(fixture);
+  assert.ok(resolved.startsWith(realpathSync(testRoot) + sep));
+  try {
+    await rm(resolved, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
+    return;
+  } catch {
+    // Terminate only WebView children that refer to this exact test data profile.
+    const command = [
+      "$folder=(Resolve-Path -LiteralPath $env:VIDEO_HOK_TEST_FIXTURE).Path.TrimEnd('\\')+'\\'",
+      'Get-CimInstance Win32_Process -Filter "Name=\'msedgewebview2.exe\'" -ErrorAction SilentlyContinue |',
+      'Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($folder,[StringComparison]::OrdinalIgnoreCase) -ge 0 } |',
+      'ForEach-Object { $p=Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; if ($p) { Stop-Process -InputObject $p -Force -ErrorAction SilentlyContinue; [void]$p.WaitForExit(3000) } }',
+    ].join("\n");
+    try {
+      execFileSync("powershell.exe", ["-NoProfile", "-Command", command], {
+        timeout: 15000, windowsHide: true,
+        env: { ...process.env, VIDEO_HOK_TEST_FIXTURE: resolved },
+      });
+    } catch (error) {
+      console.warn("Could not wait for the test WebView processes:", error.message);
+    }
+    await rm(resolved, { recursive: true, force: true, maxRetries: 8, retryDelay: 300 });
+  }
 }
 
 try {
@@ -209,14 +242,63 @@ try {
   await seek(4); await click("#markB");
   await evaluate(() => { document.querySelector("#player").pause(); document.querySelector("#status").hidden = true; document.querySelector("#resumeNotice").hidden = true; });
   await screenshot("player-playlist.png", 960, 620);
+  await screenshot("store-playlist.png", 1440, 900);
+  await click("#showLegal");
+  assert.equal(await evaluate(() => document.querySelector("#legalDialog").open), true);
+  assert.ok(await evaluate(() => [...document.querySelectorAll("#legalDialog a")].some((link) =>
+    link.getAttribute("href").endsWith("-third-party-notices.zip"))), "The packaged standalone EXE has no notice download.");
+  await click("#closeLegal");
   await click("#closePlaylist");
   await screenshot("player-compact.png", 360, 420);
+  await click("#togglePlaylist");
+  assert.equal(await evaluate(() => document.activeElement.id), "closePlaylist");
+  await key("Tab", "Tab", 9);
+  assert.ok(await evaluate(() => document.querySelector("#playlistPanel").contains(document.activeElement)));
+  await key("Escape", "Escape", 27);
+  assert.equal(await evaluate(() => document.activeElement.id), "togglePlaylist");
+  await click("#clearLoop");
+  await evaluate(() => document.querySelector("#openFiles").focus());
+  await key("a", "KeyA", 65);
+  assert.notEqual(await evaluate(() => document.querySelector("#pointA").textContent), "—:—");
   await screenshot("player-wide.png", 1280, 720);
+  await screenshot("store-player.png", 1440, 900);
   await click("#fullscreen");
   await until(() => evaluate(() => document.fullscreenElement?.id === "playerFrame"), "Fullscreen did not open.");
   await screenshot("player-fullscreen.png", 1280, 720);
   await click("#closeFullscreen");
   await until(() => evaluate(() => !document.fullscreenElement), "Fullscreen did not close.");
+
+  for (const folder of ["first-copy", "second-copy"]) mkdirSync(join(fixture, folder));
+  const identityNames = ["first-copy/collision.wav", "second-copy/collision.wav"];
+  const sample = wav(12);
+  writeFileSync(join(fixture, identityNames[0]), sample);
+  sample.writeInt16LE(1000, 100);
+  writeFileSync(join(fixture, identityNames[1]), sample);
+  for (const name of identityNames) utimesSync(join(fixture, name), 1700000000, 1700000000);
+  await pick(identityNames);
+  await until(() => evaluate(() => document.querySelectorAll(".track-play").length === 4), "Equal metadata with different content was merged.");
+  await evaluate(() => {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    crypto.subtle.digest = (...args) => {
+      delete crypto.subtle.digest;
+      return new Promise((resolve, reject) => {
+        window.auditResumeDigest = () => digest(...args).then(resolve, reject);
+      });
+    };
+  });
+  await pick([firstName, secondName]);
+  await until(() => evaluate(() => Boolean(window.auditResumeDigest)), "File add never reached its digest.");
+  await evaluate(() => { if (document.querySelector("#playlistPanel").hidden) document.querySelector("#togglePlaylist").click(); });
+  await click("#clearQueue");
+  await evaluate(() => window.auditResumeDigest());
+  await delay(180);
+  assert.equal(await evaluate(() => document.querySelectorAll(".track-play").length), 0, "Clearing the queue did not cancel the pending add.");
+
+  await evaluate(() => {
+    const slider = document.querySelector("#volume");
+    slider.value = "0.37";
+    slider.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 
   const policy = await evaluate(async () => {
     window.__testViolations = [];
@@ -230,7 +312,16 @@ try {
   assert.ok(policy.violations.includes("script-src-elem") && policy.violations.includes("connect-src"));
   assert.deepEqual(errors, [], "Unexpected JavaScript errors occurred.");
   await closeApp();
-  console.log("Player integration passed: native file drop, duplicate/unsupported handling, queue removal, previous/next, continuous play, A–B loop, close/restart resume, start over, history clear, responsive layouts, fullscreen, CSP.");
+  await launch();
+  await until(() => evaluate(() => document.querySelector("#volumeValue").textContent === "37"), "Settings were not restored after restart.");
+  await closeApp();
+  const configPath = join(fixture, "video-hok-PortableData/config.json");
+  writeFileSync(configPath, "{");
+  await launch();
+  await until(() => evaluate(() => document.querySelector("#status").textContent.includes("バックアップ")), "Failed settings recovery was not reported.");
+  await closeApp();
+  assert.equal(readFileSync(configPath, "utf8"), "{", "Closing overwrote a damaged settings file.");
+  console.log("Player integration passed: playback, history, focus, file identity, queue cancellation, settings recovery, layout, fullscreen, and CSP.");
   console.log(`Screenshots: ${artifacts}`);
 } catch (error) {
   if (socket?.readyState === 1) {
@@ -240,12 +331,9 @@ try {
 } finally {
   socket?.close();
   if (app) { app.kill(); await exitPromise.catch(() => {}); }
-  const resolved = realpathSync(fixture);
-  assert.ok(resolved.startsWith(realpathSync(testRoot) + sep));
-  // Windows may keep WebView cache handles briefly after the host exits.
-  try { rmSync(fixture, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
-  catch {
-    execFileSync("powershell.exe", ["-NoProfile", "-Command", "$target=(Resolve-Path -LiteralPath $env:VIDEO_HOK_TEST_FIXTURE).Path; $base=(Resolve-Path -LiteralPath $env:VIDEO_HOK_TEST_ROOT).Path.TrimEnd('\\')+'\\'; if (-not $target.StartsWith($base,[StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe test cleanup path' }; Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($target,[StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Remove-Item -LiteralPath $target -Recurse -Force -ErrorAction Stop"],
-      { windowsHide: true, env: { ...process.env, VIDEO_HOK_TEST_FIXTURE: fixture, VIDEO_HOK_TEST_ROOT: testRoot } });
+  try { await cleanFixture(); }
+  catch (error) {
+    console.error("Test cleanup did not finish. The isolated fixture was retained:", fixture, error.message);
+    process.exitCode = 2;
   }
 }

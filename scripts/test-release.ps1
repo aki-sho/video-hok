@@ -1,3 +1,4 @@
+#requires -Version 7.0
 [CmdletBinding()]
 param([string]$ArtifactsDirectory)
 
@@ -7,7 +8,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $package = Get-Content -Raw -LiteralPath (Join-Path $root "package.json") | ConvertFrom-Json
 $testRoot = Join-Path $root ".release-test"
 $fixture = Join-Path $testRoot ([Guid]::NewGuid().ToString("N"))
-$source = if ($ArtifactsDirectory) { (Resolve-Path -LiteralPath $ArtifactsDirectory).Path } else { Join-Path $root "dist-unsigned" }
+$source = if ($ArtifactsDirectory) { (Resolve-Path -LiteralPath $ArtifactsDirectory).Path } else { Join-Path $root "dist-unsigned/$($package.version)" }
 $verify = Join-Path $PSScriptRoot "verify-release.ps1"
 $portableName = "$($package.name)-Portable-$($package.version).exe"
 $zipName = "$($package.name)-Portable-$($package.version).zip"
@@ -25,6 +26,15 @@ function Assert-Fails {
 function Update-ZipChecksum {
     $hash = (Get-FileHash -LiteralPath (Join-Path $fixture $zipName) -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText((Join-Path $fixture "$zipName.sha256"), "$hash  $zipName`r`n")
+    # A fresh manifest lets this test exercise validation inside the ZIP.
+    $manifestPath = Join-Path $fixture "release-build.json"
+    $metadata = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+    foreach ($entry in $metadata.files | Where-Object name -In @($zipName, "$zipName.sha256")) {
+        $file = Get-Item -LiteralPath (Join-Path $fixture $entry.name)
+        $entry.size = $file.Length
+        $entry.sha256 = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    $metadata | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
 }
 
 if (-not (Test-Path -LiteralPath (Join-Path $source $portableName))) {
@@ -60,13 +70,22 @@ try {
         try { $entryStream.WriteByte(0) } finally { $entryStream.Dispose() }
     } finally { $archive.Dispose() }
     Update-ZipChecksum
-    Assert-Fails { & $verify -AllowUnsigned -ArtifactsDirectory $fixture } "does not match the verified standalone EXE"
+    Assert-Fails { & $verify -AllowUnsigned -ArtifactsDirectory $fixture } "do not match the verified standalone file"
 
     Copy-Item -LiteralPath (Join-Path $source $zipName) -Destination (Join-Path $fixture $zipName) -Force
     $archive = [IO.Compression.ZipFile]::Open((Join-Path $fixture $zipName), [IO.Compression.ZipArchiveMode]::Update)
     try { $archive.CreateEntry("$zipRoot/README.txt") | Out-Null } finally { $archive.Dispose() }
     Update-ZipChecksum
     Assert-Fails { & $verify -AllowUnsigned -ArtifactsDirectory $fixture } "duplicate entries"
+
+    foreach ($name in @($zipName,"$zipName.sha256","release-build.json")) {
+        Copy-Item -LiteralPath (Join-Path $source $name) -Destination $fixture -Force
+    }
+    Remove-Item -LiteralPath (Join-Path $fixture 'EULA.txt')
+    Assert-Fails { & $verify -AllowUnsigned -ArtifactsDirectory $fixture } "Release file set mismatch"
+    Copy-Item -LiteralPath (Join-Path $source 'EULA.txt') -Destination $fixture
+    Add-Content -LiteralPath (Join-Path $fixture 'EULA.txt') -Value 'temporary test mutation'
+    Assert-Fails { & $verify -AllowUnsigned -ArtifactsDirectory $fixture } "Manifest verification failed for EULA.txt"
 
     # Model the trust provider's results to cover certificate-specific rejection paths
     # without creating or installing a trusted certificate on the developer's PC.
@@ -86,7 +105,7 @@ try {
     Assert-Fails { Assert-ReleaseSignature -Path $portablePath } "timestamp is required"
     $script:signatureFixture.Status = "HashMismatch"
     Assert-Fails { Assert-ReleaseSignature -Path $portablePath -AllowUnsigned } "Authenticode verification failed"
-    Write-Output "Release security tests passed (valid fixture, unsigned release, hash tampering, ZIP substitution, duplicate entries, wrong signer, missing timestamp, invalid signature)."
+    Write-Output "10 release verification scenarios passed."
 }
 finally {
     $env:VIDEO_HOK_SIGNING_THUMBPRINT = $originalThumbprint

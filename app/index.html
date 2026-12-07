@@ -66,6 +66,7 @@
             <button id="closeFullscreen" class="icon-button close-fullscreen" title="通常表示へ戻る" aria-label="通常表示へ戻る"><svg class="icon"><use href="#i-close" /></svg></button>
             <div id="resumeNotice" class="resume-notice" hidden>
               <svg class="icon"><use href="#i-history" /></svg><span id="resumeText"></span>
+              <button id="resumeLegacy" hidden>以前の位置を使う</button>
               <button id="restartPlayback">最初から</button>
             </div>
             <div id="status" class="status-toast" role="status" aria-live="polite" hidden></div>
@@ -108,7 +109,7 @@
           </footer>
         </section>
 
-        <button id="playlistBackdrop" class="playlist-backdrop" aria-label="プレイリストを閉じる" hidden></button>
+        <button id="playlistBackdrop" class="playlist-backdrop" tabindex="-1" aria-hidden="true" hidden></button>
         <aside id="playlistPanel" class="playlist-panel" aria-label="プレイリスト" hidden>
           <div class="playlist-heading"><h2>プレイリスト <span id="queueCount">0</span></h2><button id="closePlaylist" class="icon-button subtle" title="プレイリストを閉じる" aria-label="プレイリストを閉じる"><svg class="icon"><use href="#i-close" /></svg></button></div>
           <p class="playlist-caption">終了後は次のファイルを自動再生</p>
@@ -118,6 +119,7 @@
             <button id="addFiles" class="text-button add-files"><svg class="icon"><use href="#i-plus" /></svg>追加</button>
             <button id="clearQueue" class="icon-button subtle" title="プレイリストを空にする" aria-label="プレイリストを空にする" disabled><svg class="icon"><use href="#i-trash" /></svg></button>
             <button id="clearHistory" class="icon-button subtle" title="保存した再生位置をすべて消去" aria-label="再生履歴を消去"><svg class="icon"><use href="#i-history" /></svg></button>
+            <button id="showLegal" class="text-button" hidden>利用条件</button>
           </div>
           <p class="history-note">再び開くと、前回の続きから。</p>
         </aside>
@@ -125,5 +127,16 @@
         <div id="dropOverlay" class="drop-overlay" hidden aria-hidden="true"><div><svg class="icon"><use href="#i-folder" /></svg><strong>ドロップして追加</strong><span>プレイヤーに落とすと、すぐに再生</span></div></div>
       </div>
     </main>
+    <dialog id="legalDialog" class="legal-dialog" aria-labelledby="legalHeading">
+      <h2 id="legalHeading">利用条件・配布資料</h2>
+      <ul>
+        <li><a href="./legal/EULA.txt" download>利用許諾 EULA</a></li>
+        <li><a href="./legal/LICENSE" download>本体ライセンス</a></li>
+        <li><a href="./legal/third-party-notices.zip" download>第三者ライセンス・対応ソース</a></li>
+        <li><a href="./legal/PRIVACY.ja.md" download>プライバシーポリシー</a> · <a href="./legal/PRIVACY.en.md" download lang="en">Privacy policy</a></li>
+        <li><a href="./legal/SUPPORT.md" download>サポート案内</a></li>
+      </ul>
+      <button id="closeLegal" class="text-button" autofocus>閉じる</button>
+    </dialog>
   </body>
 </html>

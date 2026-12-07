@@ -1,17 +1,22 @@
 [package]
 name = "video-hok"
-version = "1.1.0"
+version = "1.1.1"
 description = "Simple media player for Windows"
 authors = ["aki-sho"]
 edition = "2021"
+rust-version = "1.89"
 
 [features]
 portable = ["tauri/custom-protocol"]
+store = ["tauri/custom-protocol"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2.11.6", features = [] }
+tauri = { version = "2.13.0", features = [] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }

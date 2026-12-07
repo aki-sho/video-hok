@@ -1,0 +1,48 @@
+Video HOK 利用許諾契約 / End User License Agreement
+Copyright (c) 2026 aki-sho
+
+1. 利用許諾
+正規に取得した実行版を、個人・法人が個人利用、業務利用、組織内利用のために
+インストール・実行できます。インストール、実行、バックアップに必要な複製を
+認めます。取得時に明示して合意した有償条件がある場合は、その条件も適用されます。
+本体とソースコードの権利は開発者に留保されます。
+
+2. 制限
+上記の許諾、法令または第三者ライセンスで認められる範囲を除き、開発者の事前の
+書面許可なく、本体を改変、複製、転載、再配布、販売、再許諾または二次開発しては
+なりません。リバースエンジニアリング、逆コンパイル、逆アセンブルも同様です。
+公開リポジトリの閲覧・フォークには、利用するプラットフォームの規約が適用されます。
+
+3. 第三者部品と既存の許諾
+第三者部品には各部品のライセンスが適用され、抵触する範囲ではその条件が優先します。
+通知と対象ソースの入手方法は THIRD_PARTY_NOTICES.md を参照してください。
+この条件は、既に付与された利用許諾を取り消すものではありません。
+
+4. 保証と責任
+適用法が許す範囲で、本体は現状有姿で提供され、適合性や中断のない動作を保証しません。
+本契約は、故意・重大な過失に対する責任その他、法令上制限できない責任を制限せず、
+消費者その他の利用者が法令で有する権利を妨げません。
+
+1. Grant
+Individuals and organizations may install and run an authorized binary copy for
+personal, business, and internal organizational use, and make copies necessary
+for installation, operation, or backup. Any paid terms disclosed and agreed to
+at acquisition also apply. Ownership of the application and source is retained.
+
+2. Restrictions
+Except as permitted above, by applicable law, or by third-party license terms,
+prior written permission is required to modify, copy, republish, redistribute,
+sell, sublicense, develop derivatives, reverse engineer, decompile, or
+disassemble the application. Public repository viewing and forking are also
+subject to the platform's terms.
+
+3. Third-party and prior grants
+Third-party terms govern their components and take precedence in case of
+conflict. See THIRD_PARTY_NOTICES.md for notices and corresponding source.
+Existing license grants remain in effect according to their terms.
+
+4. Warranty and liability
+To the extent allowed by law, this application is provided as is, without a
+warranty of fitness or uninterrupted operation. These terms do not restrict
+liability for intentional misconduct, gross negligence, or liability that
+cannot lawfully be limited, or restrict mandatory rights.

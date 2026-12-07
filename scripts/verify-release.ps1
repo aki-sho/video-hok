@@ -1,175 +1,147 @@
+#requires -Version 7.0
 [CmdletBinding()]
 param(
     [switch]$AllowUnsigned,
-    [string]$ArtifactsDirectory
+    [string]$ArtifactsDirectory,
+    [string]$InstalledDirectory
 )
 
-$ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "signing.ps1")
-$root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$package = Get-Content -Raw -LiteralPath (Join-Path $root "package.json") | ConvertFrom-Json
-$englishName = [string]$package.name
-$version = [string]$package.version
-$outputDirectory = if ($AllowUnsigned) { "dist-unsigned" } else { "dist" }
-$distPath = if ($ArtifactsDirectory) { $ArtifactsDirectory } else { Join-Path $root $outputDirectory }
-$expectedThumbprint = if ($AllowUnsigned) { "" } else { Get-ExpectedSigningThumbprint -Required }
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'release-common.ps1')
+. (Join-Path $PSScriptRoot 'signing.ps1')
 
-function Get-Sha256 {
-    param([Parameter(Mandatory)][string]$Path)
+$settings = Get-ReleaseSettings
+if (!$ArtifactsDirectory) {
+    $base = if ($AllowUnsigned) { 'dist-unsigned' } else { 'dist' }
+    $ArtifactsDirectory = Join-Path $ReleaseRoot "$base/$($settings.Version)"
+}
+$distPath = (Resolve-Path -LiteralPath $ArtifactsDirectory).Path
+$expectedThumbprint = if (!$AllowUnsigned) { Get-ExpectedSigningThumbprint -Required }
+$legal = @($ReleaseLegalFiles) + @($settings.Notices,'PRIVACY.ja.md','PRIVACY.en.md','SUPPORT.md')
+$binaries = @($settings.Setup, $settings.Portable, $settings.PortableZip, $settings.Notices)
+$expected = @($legal + $binaries | Sort-Object -Unique) + @($binaries | ForEach-Object { "$_.sha256" })
 
-    $stream = [IO.File]::OpenRead($Path)
-    $algorithm = [Security.Cryptography.SHA256]::Create()
-    try {
-        $bytes = $algorithm.ComputeHash($stream)
-        return ([BitConverter]::ToString($bytes)).Replace("-", "").ToLowerInvariant()
-    }
-    finally {
-        $algorithm.Dispose()
-        $stream.Dispose()
-    }
+function Assert-EntrySet([string[]]$Expected, [string[]]$Actual, [string]$Context) {
+    if (@($Actual | Sort-Object -Unique).Count -ne $Actual.Count) { throw "$Context contains duplicate entries." }
+    $missing = @($Expected | Where-Object { $_ -cnotin $Actual })
+    $extra = @($Actual | Where-Object { $_ -cnotin $Expected })
+    if ($missing.Count -or $extra.Count) { throw "$Context mismatch. Missing: $($missing -join ', '); Unexpected: $($extra -join ', ')" }
 }
 
-$setupName = "$englishName-Setup-$version.exe"
-$portableName = "$englishName-Portable-$version.exe"
-$zipName = "$englishName-Portable-$version.zip"
-$artifactNames = @($setupName, $portableName, $zipName)
-$expectedFiles = @(
-    $setupName,
-    "$setupName.sha256",
-    $portableName,
-    "$portableName.sha256",
-    $zipName,
-    "$zipName.sha256"
-)
+$actual = @(Get-ChildItem -LiteralPath $distPath -Force | ForEach-Object Name)
+Assert-EntrySet ($expected + 'release-build.json') $actual 'Release file set'
 
-if (-not (Test-Path -LiteralPath $distPath -PathType Container)) {
-    throw "Release directory not found: $distPath"
-}
-
-$actualFiles = @(
-    Get-ChildItem -LiteralPath $distPath -File |
-        Select-Object -ExpandProperty Name |
-        Sort-Object
-)
-$missingFiles = @($expectedFiles | Where-Object { $_ -notin $actualFiles })
-$unexpectedFiles = @($actualFiles | Where-Object { $_ -notin $expectedFiles })
-if ($missingFiles.Count -gt 0 -or $unexpectedFiles.Count -gt 0) {
-    throw "Release file set mismatch. Missing: $($missingFiles -join ', '); Unexpected: $($unexpectedFiles -join ', ')"
-}
-
-$results = foreach ($artifactName in $artifactNames) {
-    $artifactPath = Join-Path $distPath $artifactName
-    $checksumPath = "$artifactPath.sha256"
-    $checksumText = (Get-Content -Raw -LiteralPath $checksumPath).Trim()
-    if ($checksumText -notmatch "^([0-9a-fA-F]{64})\s{2}(.+)$") {
-        throw "Invalid checksum file format: $checksumPath"
-    }
-
-    $expectedHash = $Matches[1].ToLowerInvariant()
-    $checksumFileName = $Matches[2]
-    if ($checksumFileName -ne $artifactName) {
-        throw "Checksum filename mismatch in $checksumPath."
-    }
-
-    $actualHash = Get-Sha256 -Path $artifactPath
-    if ($actualHash -ne $expectedHash) {
-        throw "SHA-256 verification failed for $artifactName."
-    }
-
-    $item = Get-Item -LiteralPath $artifactPath
-    if ($item.Length -le 0) {
-        throw "Artifact is empty: $artifactPath"
-    }
-    if ($artifactName.EndsWith(".exe")) {
-        Assert-ReleaseSignature -Path $artifactPath -ExpectedThumbprint $expectedThumbprint -AllowUnsigned:$AllowUnsigned
-    }
-
-    [pscustomobject]@{
-        File = $artifactName
-        Bytes = $item.Length
-        SHA256 = $actualHash
-    }
-}
-
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$zipPath = Join-Path $distPath $zipName
-$archive = [IO.Compression.ZipFile]::OpenRead($zipPath)
-try {
-    $zipRootName = "$englishName-Portable-$version"
-    $expectedEntries = @(
-        "$zipRootName/$portableName",
-        "$zipRootName/README.txt"
-    )
-    $actualEntries = @(
-        $archive.Entries |
-            Where-Object { -not [string]::IsNullOrEmpty($_.Name) } |
-            ForEach-Object { $_.FullName.Replace("\", "/") } |
-            Sort-Object
-    )
-
-    $missingEntries = @($expectedEntries | Where-Object { $_ -notin $actualEntries })
-    $unexpectedEntries = @($actualEntries | Where-Object { $_ -notin $expectedEntries })
-    if ($missingEntries.Count -gt 0 -or $unexpectedEntries.Count -gt 0) {
-        throw "Portable ZIP structure mismatch. Missing: $($missingEntries -join ', '); Unexpected: $($unexpectedEntries -join ', ')"
-    }
-    if ($actualEntries.Count -ne $expectedEntries.Count) {
-        throw "Portable ZIP contains duplicate entries."
-    }
-
-    # Checking only the outer EXE leaves a substituted EXE inside the ZIP undetected.
-    $portableEntry = $archive.Entries |
-        Where-Object { $_.FullName.Replace("\", "/") -eq "$zipRootName/$portableName" } |
-        Select-Object -First 1
-    $portableStream = $portableEntry.Open()
-    $zipHashAlgorithm = [Security.Cryptography.SHA256]::Create()
-    try {
-        $zipExeHash = ([BitConverter]::ToString($zipHashAlgorithm.ComputeHash($portableStream))).Replace("-", "").ToLowerInvariant()
-    }
-    finally {
-        $zipHashAlgorithm.Dispose()
-        $portableStream.Dispose()
-    }
-    if ($zipExeHash -ne (Get-Sha256 -Path (Join-Path $distPath $portableName))) {
-        throw "The portable EXE in the ZIP does not match the verified standalone EXE."
-    }
-
-    $readmeEntry = $archive.Entries |
-        Where-Object { $_.FullName.Replace("\", "/") -eq "$zipRootName/README.txt" } |
-        Select-Object -First 1
-    $utf8 = [Text.UTF8Encoding]::new($false, $true)
-    $reader = [IO.StreamReader]::new($readmeEntry.Open(), $utf8, $true)
-    try {
-        $readmeText = $reader.ReadToEnd()
-    }
-    finally {
-        $reader.Dispose()
-    }
-
-    $requiredJapaneseHeadings = @(
-        (-join @([char]0x8D77, [char]0x52D5, [char]0x65B9, [char]0x6CD5)),
-        (-join @([char]0x79FB, [char]0x52D5, [char]0x65B9, [char]0x6CD5)),
-        (-join @([char]0x524A, [char]0x9664, [char]0x65B9, [char]0x6CD5))
-    )
-    foreach ($requiredText in @(
-        $portableName,
-        "$englishName-PortableData",
-        "WebView2 Runtime"
-    ) + $requiredJapaneseHeadings) {
-        if (-not $readmeText.Contains($requiredText)) {
-            throw "Portable README is missing required text: $requiredText"
+foreach ($name in $binaries) {
+    $path = Join-Path $distPath $name
+    $checksum = (Get-Content -Raw -LiteralPath "$path.sha256").Trim()
+    if ($checksum -cne "$(Get-ReleaseHash $path)  $name") { throw "SHA-256 verification failed for $name." }
+    if ($name.EndsWith('.exe')) {
+        Assert-ReleaseSignature -Path $path -ExpectedThumbprint $expectedThumbprint -AllowUnsigned:$AllowUnsigned
+        $exe = (Get-Item -LiteralPath $path).VersionInfo
+        if ($exe.ProductName -cne $settings.Product -or $exe.ProductVersion -ne $settings.Version -or
+            $exe.CompanyName -cne $settings.Publisher -or !$exe.LegalCopyright -or $exe.IsDebug) {
+            throw "Unexpected version metadata or debug build: $name."
         }
     }
-    if ($readmeText.Contains("{{")) {
-        throw "Portable README contains an unreplaced template token."
-    }
-}
-finally {
-    $archive.Dispose()
 }
 
-$results | Format-Table -AutoSize
-if ($AllowUnsigned) {
-    Write-Output "Unsigned build verification passed. These artifacts are not signed releases."
-} else {
-    Write-Output "Signed release verification passed."
+$manifest = Get-Content -Raw -LiteralPath (Join-Path $distPath 'release-build.json') | ConvertFrom-Json
+$profiles = if ($AllowUnsigned) { @('unsigned-preview','unsigned-local') } else { @('signed-direct') }
+if ($manifest.schemaVersion -ne 1 -or $manifest.app -cne $settings.Name -or $manifest.product -cne $settings.Product -or
+    $manifest.publisher -cne $settings.Publisher -or $manifest.version -cne $settings.Version -or
+    $manifest.architecture -cne 'x64' -or $manifest.profile -cnotin $profiles) {
+    throw 'Release manifest metadata mismatch.'
 }
+if (!$AllowUnsigned -and ($manifest.source.tree -cne 'clean' -or $manifest.source.commit -cnotmatch '^[a-f0-9]{40}$')) {
+    throw 'Signed distribution must identify a clean source commit.'
+}
+Assert-EntrySet $expected @($manifest.files | ForEach-Object name) 'Release manifest file set'
+foreach ($entry in $manifest.files) {
+    $file = Get-Item -LiteralPath (Join-Path $distPath $entry.name)
+    if ($file.Length -le 0 -or $entry.size -ne $file.Length -or $entry.sha256 -cne (Get-ReleaseHash $file.FullName)) {
+        throw "Manifest verification failed for $($entry.name)."
+    }
+}
+
+function Get-EntryHash($Entry) {
+    $stream = $Entry.Open()
+    try { (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant() } finally { $stream.Dispose() }
+}
+$archive = [IO.Compression.ZipFile]::OpenRead((Join-Path $distPath $settings.PortableZip))
+try {
+    $archiveRoot = "$($settings.Name)-Portable-$($settings.Version)"
+    $portablePaths = @($legal + @($settings.Portable, 'README.txt') | ForEach-Object { "$archiveRoot/$_" })
+    Assert-EntrySet $portablePaths @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') }) 'Portable ZIP'
+    foreach ($entry in $archive.Entries) {
+        if ($entry.Name -eq 'README.txt') {
+            $reader = [IO.StreamReader]::new($entry.Open(), [Text.UTF8Encoding]::new($false,$true))
+            try { $readme = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            if (!$readme.Contains($settings.Portable) -or !$readme.Contains($settings.Notices) -or
+                !$readme.Contains('EULA.txt') -or !$readme.Contains('WebView2 Runtime') -or $readme.Contains('{{') -or
+                ($AllowUnsigned -ne $readme.StartsWith('UNSIGNED '))) { throw 'Portable README metadata mismatch.' }
+        } elseif ((Get-EntryHash $entry) -cne (Get-ReleaseHash (Join-Path $distPath $entry.Name))) {
+            throw "Portable ZIP contents do not match the verified standalone file: $($entry.Name)."
+        }
+    }
+} finally { $archive.Dispose() }
+
+$notice = [IO.Compression.ZipFile]::OpenRead((Join-Path $distPath $settings.Notices))
+try {
+    $names = @($notice.Entries | ForEach-Object FullName)
+    if ('rust-dependencies.tsv' -cnotin $names -or 'THIRD_PARTY_NOTICES.md' -cnotin $names -or
+        @($names | Where-Object { $_ -cmatch '^source/nsis-3\.13-(src\.tar\.bz2|v313-source\.zip)$' }).Count -ne 1 -or
+        @($names | Sort-Object -Unique).Count -ne $names.Count) {
+        throw 'The third-party notice archive is incomplete or contains duplicate entries.'
+    }
+} finally { $notice.Dispose() }
+
+$sevenZip = Get-Release7Zip
+$setupPath = Join-Path $distPath $settings.Setup
+$lines = @(& $sevenZip l -slt -- $setupPath)
+if ($LASTEXITCODE -or 'Type = Nsis' -notin $lines) { throw 'Cannot list the NSIS installer.' }
+$listed = $false
+$payload = foreach ($line in $lines) {
+    if ($line -eq '----------') { $listed = $true }
+    if (!$listed -or $line -notmatch '^Path = (.+)$') { continue }
+    $relative = $Matches[1].Replace('\','/')
+    if ($relative -notmatch '^[\w.$ -]+(?:/[\w.$ -]+)*$' -or $relative.Split('/') -contains '..' -or $relative.Split('/') -contains '.') {
+        throw 'The installer contains an unsafe path.'
+    }
+    $relative
+}
+foreach ($name in $legal) {
+    if (@($payload | Where-Object { $_.EndsWith("/$name", [StringComparison]::Ordinal) }).Count -ne 1) {
+        throw "Installer lacks a unique legal resource: $name."
+    }
+}
+$pePaths = @($payload | Where-Object { $_ -match '\.(exe|dll)$' })
+if ("$($settings.Name).exe" -notin $pePaths) { throw 'Installer has no program executable.' }
+foreach ($required in @('System.dll','nsDialogs.dll','StartMenu.dll','NSISdl.dll','nsis_tauri_utils.dll')) {
+    if (@($pePaths | Where-Object { ($_ -split '/')[-1] -ieq $required }).Count -ne 1) {
+        throw "Installer lacks an expected PE: $required."
+    }
+}
+$temp = [IO.Path]::GetTempPath()
+$stage = New-ReleaseStage $temp
+try {
+    & $sevenZip x "-o$stage" -aos -bso0 -bsp0 -- $setupPath
+    if ($LASTEXITCODE) { throw 'Unable to extract the NSIS installer.' }
+    foreach ($path in $pePaths) {
+        Assert-ReleaseSignature -Path (Join-Path $stage $path) -ExpectedThumbprint $expectedThumbprint -AllowUnsigned:$AllowUnsigned
+    }
+    foreach ($name in $legal) {
+        $relative = @($payload | Where-Object { $_.EndsWith("/$name", [StringComparison]::Ordinal) })[0]
+        if ((Get-ReleaseHash (Join-Path $stage $relative)) -cne (Get-ReleaseHash (Join-Path $distPath $name))) {
+            throw "Installer legal resource differs: $name."
+        }
+    }
+} finally { Remove-ReleaseStage -Stage $stage -Parent $temp }
+
+if ($InstalledDirectory) {
+    $installed = (Resolve-Path -LiteralPath $InstalledDirectory).Path
+    Assert-ReleaseSignature -Path (Join-Path $installed 'uninstall.exe') -ExpectedThumbprint $expectedThumbprint -AllowUnsigned:$AllowUnsigned
+    $installedApp = Join-Path $installed "$($settings.Name).exe"
+    Assert-ReleaseSignature -Path $installedApp -ExpectedThumbprint $expectedThumbprint -AllowUnsigned:$AllowUnsigned
+}
+Write-Output "Verified complete $($manifest.profile) file set and $($pePaths.Count) extracted installer PE files."
+if (!$InstalledDirectory) { Write-Output 'Installed uninstaller verification remains pending.' }

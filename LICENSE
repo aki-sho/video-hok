@@ -1,15 +1,24 @@
 Copyright (c) 2026 aki-sho
 
-All rights reserved.
+All rights reserved in the original Video HOK application and source code.
 
-This source code and the accompanying binary distributions may be viewed and
-used only with the copyright holder's permission. No permission is granted to
-copy, modify, redistribute, sublicense, sell, or create derivative works from
-this software except where required by the licenses of included third-party
-components.
+Individuals and organizations may install and run an authorized binary
+distribution for personal, business, or internal organizational purposes under
+the accompanying EULA.txt, subject to any terms disclosed at acquisition. This
+grant does not transfer ownership of the application or source code.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING
-FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OF THE SOFTWARE.
+Except for copies needed to install, run, or back up an authorized copy, rights
+to copy, modify, republish, redistribute, sublicense, sell, or develop
+derivative software require prior written permission from the copyright holder.
+Reverse engineering, decompilation, and disassembly require such permission
+except to the extent allowed under applicable law or third-party license terms.
+These terms do not limit rights granted by the platform for viewing or forking
+the public repository, or rights granted under third-party licenses.
+
+The licenses for third-party components govern those components and take
+precedence where they differ. See THIRD_PARTY_NOTICES.md for the notices and
+source availability. No earlier license grant is revoked by this notice.
+
+To the extent permitted by applicable law, the original application is provided
+"AS IS" without implied warranties. See EULA.txt for the scope of the disclaimer
+and preservation of mandatory rights.

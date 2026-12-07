@@ -1,11 +1,14 @@
 import { PLAYBACK_RATES, MAX_QUEUE, clamp, supportedFile, fileExtension, isAudio,
-  fileKey, formatTime, formatSize, rememberPosition, resumePosition, validLoop, adjacentIndex } from "./player-state.js";
+  fileKey, legacyFileKey, formatTime, formatSize, rememberPosition, resumePosition, validLoop, adjacentIndex } from "./player-state.js";
 
 const invoke = window.__TAURI__?.core?.invoke;
 const $ = (id) => document.getElementById(id);
 const player = $("player");
 const frame = $("playerFrame");
 const fileInput = $("fileInput");
+const playlistPanel = $("playlistPanel");
+const narrowPlaylist = matchMedia("(max-width: 760px)");
+const configControls = [$("volume"), $("mute"), $("playbackRate")];
 let config = { volume: 0.8, muted: false, playbackRate: 1 };
 let history = {};
 let historyUnavailable = false;
@@ -21,7 +24,10 @@ let suppressedHistoryKey = null;
 let lastProgressSave = 0;
 let historyWrites = Promise.resolve();
 let configWrites = Promise.resolve();
+let configRevision = 0;
+let savedConfigRevision = 0;
 let ingestion = Promise.resolve();
+let ingestionAbort = new AbortController();
 let configTimer;
 let noticeTimer;
 let toastTimer;
@@ -29,6 +35,7 @@ let inputIntent = "open";
 let dragDepth = 0;
 let closing = false;
 let lastSaveWarning = 0;
+let legacyResume = 0;
 
 const currentTrack = () => queue[activeIndex];
 const hasDuration = () => Boolean(currentTrack()) && Number.isFinite(player.duration) && player.duration > 0;
@@ -48,6 +55,8 @@ function icon(name) {
 function hideResume() {
   clearTimeout(noticeTimer);
   $("resumeNotice").hidden = true;
+  $("resumeLegacy").hidden = true;
+  legacyResume = 0;
 }
 
 function notify(message) {
@@ -74,15 +83,19 @@ function readBrowserState(key, fallback) {
 
 function writeConfig() {
   clearTimeout(configTimer);
+  const revision = configRevision;
   const snapshot = { ...config };
   configWrites = configWrites.then(async () => {
+    if (revision <= savedConfigRevision) return;
     if (invoke) await invoke("save_config", { config: snapshot });
     else localStorage.setItem("video-hok-config", JSON.stringify(snapshot));
+    savedConfigRevision = revision;
   }).catch((error) => { console.error("Settings save failed", error); notify("設定を保存できませんでした。"); });
   return configWrites;
 }
 
 function scheduleConfigSave() {
+  configRevision++;
   clearTimeout(configTimer);
   configTimer = setTimeout(writeConfig, 150);
 }
@@ -281,12 +294,26 @@ function updateTransport() {
 }
 
 function setPlaylistOpen(open, focus = false) {
-  $("playlistPanel").hidden = !open;
+  const modal = open && narrowPlaylist.matches && !document.fullscreenElement;
+  const hadPanelFocus = playlistPanel.contains(document.activeElement);
+  playlistPanel.hidden = !open;
   $("playlistBackdrop").hidden = !open;
+  document.querySelector(".topbar").inert = modal;
+  frame.inert = modal;
+  if (modal) {
+    playlistPanel.setAttribute("role", "dialog");
+    playlistPanel.setAttribute("aria-modal", "true");
+  } else {
+    playlistPanel.removeAttribute("role");
+    playlistPanel.removeAttribute("aria-modal");
+  }
   $("togglePlaylist").setAttribute("aria-expanded", String(open));
   $("togglePlaylist").setAttribute("aria-label", open ? "プレイリストを閉じる" : "プレイリストを開く");
-  if (focus) (open ? $("closePlaylist") : $("togglePlaylist")).focus();
+  if (open && (focus || (modal && !hadPanelFocus))) $("closePlaylist").focus();
+  else if (!open && (focus || hadPanelFocus)) $("togglePlaylist").focus();
 }
+
+narrowPlaylist.addEventListener("change", () => setPlaylistOpen(!playlistPanel.hidden));
 
 function updateQueueState() {
   $("playlistList").querySelectorAll("li").forEach((row, index) => {
@@ -407,16 +434,25 @@ function openPicker(intent) {
 }
 
 function addFiles(files, intent = "open") {
+  const signal = ingestionAbort.signal;
   ingestion = ingestion.then(async () => {
     await ready;
+    if (signal.aborted) return;
     const supported = Array.from(files).filter(supportedFile);
     if (!supported.length) { notify("MP4 / WebM / MP3 / WAVファイルを追加してください。"); return; }
+    const candidates = new Map();
+    for (const file of supported) {
+      const key = await fileKey(file, signal);
+      if (!candidates.has(key)) candidates.set(key, file);
+      if (candidates.size > MAX_QUEUE) break;
+    }
+    if (signal.aborted || closing) return;
+
     const existing = new Map(queue.map((track, index) => [track.key, index]));
     let firstIndex = -1;
     let added = 0;
     let overflow = false;
-    for (const file of supported) {
-      const key = await fileKey(file);
+    for (const [key, file] of candidates) {
       if (existing.has(key)) { if (firstIndex < 0) firstIndex = existing.get(key); continue; }
       if (queue.length >= MAX_QUEUE) { overflow = true; break; }
       const index = queue.length;
@@ -431,7 +467,11 @@ function addFiles(files, intent = "open") {
     if (overflow) notify(`プレイリストには最大${MAX_QUEUE}件まで追加できます。`);
     else if (supported.length < files.length) notify("対応していない形式のファイルを除いて追加しました。");
     else if (!added && intent === "append") notify("選択したファイルはすでにリストにあります。");
-  }).catch((error) => { console.error("Could not add media", error); notify("ファイルを追加できませんでした。もう一度お試しください。"); });
+  }).catch((error) => {
+    if (signal.aborted) return;
+    console.error("Could not add media", error);
+    notify("ファイルを追加できませんでした。もう一度お試しください。");
+  });
   return ingestion;
 }
 
@@ -450,14 +490,22 @@ async function toggleFullscreen() {
 }
 
 async function loadPreferences() {
+  configControls.forEach((control) => { control.disabled = true; });
   const results = await Promise.allSettled([
     invoke ? invoke("load_config") : Promise.resolve(readBrowserState("video-hok-config", config)),
     invoke ? invoke("load_history") : Promise.resolve(readBrowserState("video-hok-history", {}))
   ]);
-  if (results[0].status === "fulfilled") config = { ...config, ...results[0].value };
+  if (results[0].status === "fulfilled") {
+    const saved = results[0].value;
+    config = { ...config, ...(invoke ? saved.config : saved) };
+    if (invoke && saved.warning) notify(saved.warning);
+  } else {
+    notify("設定を読み込めませんでした。既定値で起動しました。");
+  }
   if (results[1].status === "fulfilled") history = results[1].value;
   else { historyUnavailable = true; notify("再生履歴を読み込めませんでした。履歴の消去で初期化できます。"); }
   applyConfig(); updateHistoryButton();
+  configControls.forEach((control) => { control.disabled = false; });
 }
 const ready = loadPreferences();
 
@@ -465,10 +513,19 @@ $("openFiles").addEventListener("click", () => openPicker("open"));
 $("emptyOpen").addEventListener("click", () => openPicker("open"));
 $("addFiles").addEventListener("click", () => openPicker("append"));
 fileInput.addEventListener("change", () => { const files = Array.from(fileInput.files ?? []); fileInput.value = ""; if (files.length) addFiles(files, inputIntent); });
-$("togglePlaylist").addEventListener("click", () => setPlaylistOpen($("playlistPanel").hidden));
+$("togglePlaylist").addEventListener("click", () => setPlaylistOpen(playlistPanel.hidden));
 $("closePlaylist").addEventListener("click", () => setPlaylistOpen(false, true));
 $("playlistBackdrop").addEventListener("click", () => setPlaylistOpen(false, true));
-$("clearQueue").addEventListener("click", () => { saveProgress(); unloadTrack(); queue = []; resetPlayer(); renderQueue(); });
+$("showLegal").addEventListener("click", () => $("legalDialog").showModal());
+$("closeLegal").addEventListener("click", () => $("legalDialog").close());
+$("clearQueue").addEventListener("click", () => {
+  ingestionAbort.abort();
+  ingestionAbort = new AbortController();
+  saveProgress();
+  queue = [];
+  resetPlayer();
+  renderQueue();
+});
 $("clearHistory").addEventListener("click", clearHistory);
 $("previousTrack").addEventListener("click", () => moveTrack(-1));
 $("nextTrack").addEventListener("click", () => moveTrack(1));
@@ -478,6 +535,12 @@ $("markB").addEventListener("click", () => markPoint("b"));
 $("toggleLoop").addEventListener("click", toggleLoop);
 $("clearLoop").addEventListener("click", resetLoop);
 $("restartPlayback").addEventListener("click", () => { resetLoop(); seekTo(0); hideResume(); saveProgress(); });
+$("resumeLegacy").addEventListener("click", () => {
+  if (!legacyResume) return;
+  resetLoop();
+  seekTo(legacyResume);
+  hideResume();
+});
 $("fullscreen").addEventListener("click", toggleFullscreen);
 $("closeFullscreen").addEventListener("click", toggleFullscreen);
 player.addEventListener("click", togglePlayback);
@@ -517,10 +580,33 @@ document.addEventListener("drop", (event) => {
 window.addEventListener("blur", () => { dragDepth = 0; $("dropOverlay").hidden = true; });
 
 document.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "o") { event.preventDefault(); openPicker("open"); return; }
-  if (event.key === "Escape" && !$("playlistPanel").hidden && !document.fullscreenElement) { event.preventDefault(); setPlaylistOpen(false, true); return; }
-  if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest?.("button,input,select,textarea,[contenteditable='true']")) return;
+  if ($("legalDialog").open || event.isComposing) return;
   const key = event.key.toLowerCase();
+  if (key === "escape" && !playlistPanel.hidden && !document.fullscreenElement) {
+    event.preventDefault();
+    setPlaylistOpen(false, true);
+    return;
+  }
+  if (playlistPanel.hasAttribute("aria-modal")) {
+    if (key === "tab") {
+      const buttons = [...playlistPanel.querySelectorAll("button:not(:disabled)")];
+      const first = buttons[0];
+      const last = buttons.at(-1);
+      if (event.shiftKey ? document.activeElement === first : document.activeElement === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
+    return;
+  }
+  if ((event.ctrlKey || event.metaKey) && key === "o") {
+    event.preventDefault();
+    if (!event.repeat) openPicker("open");
+    return;
+  }
+  if (event.altKey || event.ctrlKey || event.metaKey || event.target.closest?.("select,textarea,input:not([type=range]),[contenteditable='true']")) return;
+  if ((key === " " || key.startsWith("arrow")) && event.target.closest?.("button,input")) return;
+  if (event.repeat && ["a", "b", "l", "f"].includes(key)) return;
   if ([" ", "arrowright", "arrowleft", "arrowup", "arrowdown", "a", "b", "l", "f"].includes(key)) event.preventDefault();
   if (key === " " && !event.repeat) togglePlayback();
   else if (key === "arrowright") seekTo(player.currentTime + 5);
@@ -533,10 +619,11 @@ document.addEventListener("keydown", (event) => {
   else if (key === "f") toggleFullscreen();
 });
 
-player.addEventListener("loadedmetadata", () => {
+player.addEventListener("loadedmetadata", async () => {
   if (!currentTrack() || player.currentSrc !== activeUrl) return;
+  const track = currentTrack();
   applyConfig();
-  const position = resumePosition(history[currentTrack().key], player.duration);
+  const position = resumePosition(history[track.key], player.duration);
   if (position > 0) {
     player.currentTime = position;
     $("resumeText").textContent = `${formatTime(position)} から再開`;
@@ -545,6 +632,19 @@ player.addEventListener("loadedmetadata", () => {
   }
   updateSeek(); updateLoopUi();
   if (pendingPlayback) { pendingPlayback = false; play(); }
+  if (position || !Object.keys(history).length) return;
+  try {
+    const oldKey = await legacyFileKey(track.file);
+    if (currentTrack() !== track || closing || suppressedHistoryKey === track.key) return;
+    const oldPosition = resumePosition(history[oldKey], player.duration);
+    if (!oldPosition) return;
+    legacyResume = oldPosition;
+    $("resumeText").textContent = `以前の履歴候補 ${formatTime(oldPosition)}`;
+    $("resumeLegacy").hidden = false;
+    $("resumeNotice").hidden = false;
+  } catch (error) {
+    console.warn("Legacy position could not be checked", error);
+  }
 });
 player.addEventListener("timeupdate", () => {
   // Keep a timeupdate fallback when the window is in the background; the frame
@@ -569,7 +669,10 @@ player.addEventListener("error", () => {
   notify("このファイルを再生できません。形式やファイルの破損を確認してください。");
   renderQueue(); updatePlayUi();
 });
-document.addEventListener("fullscreenchange", updateFullscreen);
+document.addEventListener("fullscreenchange", () => {
+  updateFullscreen();
+  setPlaylistOpen(!playlistPanel.hidden);
+});
 document.addEventListener("visibilitychange", () => { if (document.hidden) saveProgress(); });
 window.addEventListener("pagehide", saveProgress);
 
@@ -584,6 +687,7 @@ if (window.__TAURI__?.window) {
       if (closing) return;
       const snapshot = captureProgress();
       closing = true; player.pause();
+      ingestionAbort.abort();
       await Promise.all([persistProgress(snapshot), writeConfig()]);
       try { await appWindow.destroy(); }
       catch (error) { closing = false; console.error("Could not close window", error); notify("終了できませんでした。もう一度お試しください。"); }

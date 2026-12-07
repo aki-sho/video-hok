@@ -37,3 +37,10 @@ Windowsにインストールされていることを確認してください。
 
 Video HOK
 https://github.com/aki-sho/video-hok
+
+利用条件と第三者ソフトウェア
+----------------------------
+EULA.txt を利用前にお読みください。本体の権利表示は LICENSE にあります。
+THIRD_PARTY_NOTICES.md と {{NOTICE_ZIP}} に第三者の通知と対応ソースを収録しています。
+ポータブルEXE単体からは、プレイリストの「利用条件」でも利用できます。
+プライバシーと問い合わせ先は PRIVACY.ja.md、PRIVACY.en.md、SUPPORT.md を参照してください。

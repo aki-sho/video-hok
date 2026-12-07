@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap10 rescap">
+  <Identity Name="PARTNER_CENTER_NAME" Publisher="PARTNER_CENTER_PUBLISHER" Version="0.0.0.0" ProcessorArchitecture="x64"/>
+  <Properties>
+    <DisplayName>Video HOK</DisplayName>
+    <PublisherDisplayName>PARTNER_CENTER_DISPLAY_NAME</PublisherDisplayName>
+    <Description>Play local media, manage a playlist, and repeat a selected range.</Description>
+    <Logo>Assets\Logo50.png</Logo>
+  </Properties>
+  <Resources>
+    <Resource Language="ja-JP"/>
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.19045.0"/>
+  </Dependencies>
+  <Applications>
+    <Application Id="VideoHOK" Executable="video-hok.exe"
+                 uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="Video HOK"
+                          Description="Play local media, manage a playlist, and repeat a selected range."
+                          BackgroundColor="transparent" Square150x150Logo="Assets\Logo150.png"
+                          Square44x44Logo="Assets\Logo44.png"/>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust"/>
+  </Capabilities>
+</Package>

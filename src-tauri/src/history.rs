@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
@@ -121,21 +121,8 @@ fn read_history(path: &Path) -> Result<History, String> {
 }
 
 fn write_history(path: &Path, history: &History) -> Result<(), String> {
-    // The store lock serializes read/modify/write. Replace the complete file so an
-    // interrupted save cannot leave half of a JSON document as the active history.
-    let temporary = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    let result = (|| {
-        let text = serde_json::to_vec_pretty(history).map_err(|error| error.to_string())?;
-        let mut file = fs::File::create(&temporary).map_err(|error| error.to_string())?;
-        file.write_all(&text).map_err(|error| error.to_string())?;
-        file.sync_all().map_err(|error| error.to_string())?;
-        drop(file);
-        fs::rename(&temporary, path).map_err(|error| error.to_string())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    result
+    let text = serde_json::to_vec_pretty(history).map_err(|error| error.to_string())?;
+    crate::storage::replace_file(path, &text).map_err(|error| error.to_string())
 }
 
 #[tauri::command]

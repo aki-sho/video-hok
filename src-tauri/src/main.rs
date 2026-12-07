@@ -1,11 +1,16 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
     io::Read,
     path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Mutex,
 };
 use tauri::{State, WebviewUrl, WebviewWindowBuilder};
 mod history;
+mod storage;
 
 const DISPLAY_NAME: &str = "Video HOK";
 const ENGLISH_NAME: &str = env!("CARGO_PKG_NAME");
@@ -44,10 +49,11 @@ impl Default for AppConfig {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct AppPaths {
     root: PathBuf,
     portable: bool,
+    config_lock: Mutex<()>,
 }
 
 impl AppPaths {
@@ -60,14 +66,25 @@ impl AppPaths {
             return Ok(Self {
                 root: exe_dir.join(format!("{ENGLISH_NAME}-{PORTABLE_DATA_SUFFIX}")),
                 portable: true,
+                config_lock: Mutex::new(()),
             });
         }
 
+        if cfg!(feature = "store") {
+            let local = env::var_os("LOCALAPPDATA")
+                .ok_or_else(|| "LocalAppDataフォルダを取得できませんでした".to_string())?;
+            return Ok(Self {
+                root: PathBuf::from(local).join(format!("{ENGLISH_NAME}-Store")),
+                portable: false,
+                config_lock: Mutex::new(()),
+            });
+        }
         let app_data = env::var_os("APPDATA")
             .ok_or_else(|| "AppDataフォルダを取得できませんでした".to_string())?;
         Ok(Self {
             root: PathBuf::from(app_data).join(ENGLISH_NAME),
             portable: false,
+            config_lock: Mutex::new(()),
         })
     }
 
@@ -115,19 +132,57 @@ fn configure_portable_environment(paths: &AppPaths) {
 fn write_config(path: &Path, config: &AppConfig) -> Result<(), String> {
     config.validate()?;
     let text = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
-    fs::write(path, format!("{text}\n")).map_err(|error| error.to_string())
+    storage::replace_file(path, format!("{text}\n").as_bytes()).map_err(|error| error.to_string())
+}
+
+#[derive(Serialize)]
+struct ConfigLoad {
+    config: AppConfig,
+    warning: Option<&'static str>,
+}
+
+fn config_with_recovery(path: &Path) -> Result<ConfigLoad, String> {
+    match read_config(path) {
+        Ok(config) => {
+            return Ok(ConfigLoad {
+                config,
+                warning: None,
+            })
+        }
+        Err(error) => {
+            let exists = path.try_exists().map_err(|error| error.to_string())?;
+            if let Ok(config) = read_config(&path.with_extension("json.bak")) {
+                return Ok(ConfigLoad {
+                    config,
+                    warning: Some("設定を読み込めなかったため、前回のバックアップを使いました。"),
+                });
+            }
+            if exists {
+                eprintln!("video-hok settings could not be read: {error}");
+                return Ok(ConfigLoad {
+                    config: AppConfig::default(),
+                    warning: Some(
+                        "設定を読み込めません。元のファイルを保持し、既定値で起動しました。",
+                    ),
+                });
+            }
+        }
+    }
+    let config = AppConfig::default();
+    write_config(path, &config)?;
+    Ok(ConfigLoad {
+        config,
+        warning: None,
+    })
 }
 
 #[tauri::command]
-fn load_config(paths: State<'_, AppPaths>) -> Result<AppConfig, String> {
-    let path = paths.config_file();
-    if !path.exists() {
-        let config = AppConfig::default();
-        write_config(&path, &config)?;
-        return Ok(config);
-    }
-
-    read_config(&path)
+fn load_config(paths: State<'_, AppPaths>) -> Result<ConfigLoad, String> {
+    let _guard = paths
+        .config_lock
+        .lock()
+        .map_err(|error| error.to_string())?;
+    config_with_recovery(&paths.config_file())
 }
 
 fn read_config(path: &Path) -> Result<AppConfig, String> {
@@ -147,12 +202,28 @@ fn read_config(path: &Path) -> Result<AppConfig, String> {
 
 #[tauri::command]
 fn save_config(paths: State<'_, AppPaths>, config: AppConfig) -> Result<(), String> {
-    write_config(&paths.config_file(), &config)
+    let _guard = paths
+        .config_lock
+        .lock()
+        .map_err(|error| error.to_string())?;
+    save_config_with_backup(&paths.config_file(), &config)
+}
+
+fn save_config_with_backup(path: &Path, config: &AppConfig) -> Result<(), String> {
+    config.validate()?;
+    if path.try_exists().map_err(|error| error.to_string())? {
+        match read_config(path) {
+            Ok(previous) => write_config(&path.with_extension("json.bak"), &previous)?,
+            Err(_) => storage::preserve_original(path).map_err(|error| error.to_string())?,
+        }
+    }
+    write_config(path, config)
 }
 
 fn run() -> Result<(), String> {
     let paths = AppPaths::detect()?;
     paths.prepare()?;
+    let _profile_lock = storage::lock_profile(&paths.root)?;
     configure_portable_environment(&paths);
     let webview_data = paths.webview_data();
     let history_store = history::HistoryStore::new(paths.root.join("data/playback-history.json"));
@@ -189,11 +260,43 @@ fn run() -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-fn main() {
-    if let Err(error) = run() {
-        eprintln!("video-hok startup failed: {error}");
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("video-hok startup failed: {error}");
+            show_startup_error(&error);
+            ExitCode::FAILURE
+        }
     }
 }
+
+#[cfg(windows)]
+fn show_startup_error(error: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND,
+    };
+    let title: Vec<u16> = "Video HOK".encode_utf16().chain([0]).collect();
+    let message: Vec<u16> = format!(
+        "Video HOK を起動できませんでした。\n\n{}\n\n再起動しても解消しない場合は、データフォルダの書き込み権限と WebView2 Runtime を確認してください。",
+        error.replace('\0', "�")
+    )
+    .encode_utf16()
+    .chain([0])
+    .collect();
+    // The two buffers remain live and NUL-terminated for the synchronous call.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_startup_error(_error: &str) {}
 
 #[cfg(test)]
 mod tests {
@@ -207,17 +310,19 @@ mod tests {
 
     impl TestFile {
         fn new() -> Self {
-            Self(env::temp_dir().join(format!(
-                "video-hok-config-{}-{}.json",
+            let directory = env::temp_dir().join(format!(
+                "video-hok-config-{}-{}",
                 std::process::id(),
                 NEXT_TEST.fetch_add(1, Ordering::Relaxed)
-            )))
+            ));
+            fs::create_dir(&directory).unwrap();
+            Self(directory.join("config.json"))
         }
     }
 
     impl Drop for TestFile {
         fn drop(&mut self) {
-            let _ = fs::remove_file(&self.0);
+            let _ = fs::remove_dir_all(self.0.parent().unwrap());
         }
     }
 
@@ -287,6 +392,46 @@ mod tests {
         }
         fs::write(&file.0, "{}").unwrap();
         assert_eq!(read_config(&file.0).unwrap().volume, 0.8);
+    }
+
+    #[test]
+    fn config_recovers_backup_and_keeps_damaged_original_until_a_user_save() {
+        let file = TestFile::new();
+        let original = AppConfig {
+            volume: 0.25,
+            ..AppConfig::default()
+        };
+        write_config(&file.0, &original).unwrap();
+        save_config_with_backup(&file.0, &AppConfig::default()).unwrap();
+        fs::write(&file.0, b"{").unwrap();
+        let recovered = config_with_recovery(&file.0).unwrap();
+        assert_eq!(recovered.config.volume, 0.25);
+        assert!(recovered.warning.is_some());
+        assert_eq!(fs::read(&file.0).unwrap(), b"{");
+
+        save_config_with_backup(&file.0, &recovered.config).unwrap();
+        assert_eq!(read_config(&file.0).unwrap().volume, 0.25);
+        let preserved = fs::read_dir(file.0.parent().unwrap())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .contains(".recovery.")
+            })
+            .unwrap();
+        assert_eq!(fs::read(preserved).unwrap(), b"{");
+    }
+
+    #[test]
+    fn a_second_instance_cannot_lock_the_same_profile() {
+        let file = TestFile::new();
+        let root = file.0.parent().unwrap();
+        let first = storage::lock_profile(root).unwrap();
+        assert!(storage::lock_profile(root).is_err());
+        drop(first);
+        assert!(storage::lock_profile(root).is_ok());
     }
 
     #[test]

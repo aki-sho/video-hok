@@ -1,212 +1,83 @@
 # Video HOK
 
-> v1.1.0 プレビュー。プレイリスト、続きから再生、A–Bリピートとコンパクトな新デザインに対応。
+Video HOK は Windows x64 向けのローカルメディアプレイヤーです。Tauri と Windows の Microsoft Edge WebView2 Runtime を使います。
 
-Video HOK (`video-hok`) は、TauriとHTML/CSS/JavaScriptで作られた
-Windows向けのシンプルなメディアプレイヤーです。
+## 配布状況
 
-現在のバージョン: `1.1.0`
+**1.1.1 は正式公開候補です。** 署名・公開審査を完了するまで、ローカルの未署名セットはテスト用途に限ります。
 
-## ダウンロード
+- 現在の公開プレビューは [v1.1.0](https://github.com/aki-sho/video-hok/releases/tag/v1.1.0) です。
+- [v1.0.1](https://github.com/aki-sho/video-hok/releases/tag/v1.0.1) と [v1.0.0](https://github.com/aki-sho/video-hok/releases/tag/v1.0.0) は旧版です。GitHub の latest が指す v1.0.1 の ZIP にはローカルテスト用という表示があります。
+- 正式公開時に署名付き候補と版対応の第三者資料を公開し、正式版のリンクと latest をその版に揃えます。Source code ZIP／tar.gz はタグのソースです。アプリのダウンロードは Setup EXE、Portable EXE、Portable ZIP を選びます。
 
-Windows x64向けの単体EXE、インストーラー、説明書付きのZIPを配布しています。単体EXEはダブルクリックで起動できます。v1.1.0のプレビューは未署名です。[GitHubのv1.1.0リリース](https://github.com/aki-sho/video-hok/releases/tag/v1.1.0)
+## 利用方法
 
-Windows側にMicrosoft Edge WebView2 Runtimeが必要です。第三者ライセンス資料は同じリリースページから取得できます。
+- MP4・WebM・MP3・WAV。実際の再生可否はファイルのコーデックと WebView2 に依存します。
+- 「開く」またはプレイヤーへのドロップで追加・再生します。プレイリストの「追加」またはリストへのドロップでは、再生を維持して追加します。最大200件、重複登録防止、前後移動、連続再生、個別削除、一括消去に対応します。プレイリストは起動中のみ保持します。
+- 続きから再生は約5秒ごと、一時停止、シーク、切り替え、通常終了時に位置を保存します。履歴消去で保存位置を削除できます。旧版の識別子による候補は、同じファイルと確認してから「以前の位置を使う」を選んでください。
+- A、B で区間を指定し、L で切り替えます。B は A から0.25秒以上後です。Space は再生・一時停止、左右矢印は5秒移動、上下矢印は音量、Ctrl+O は開く、F は全画面です。
+- 開発・直接配布の対象は Windows x64 です。WebView2 がない環境ではセットアップが Microsoft のブートストラッパーを取得します。ポータブル版は WebView2 を同梱しません。Store の MSIX は対象 Windows 上の Evergreen Runtime を利用します。対象 OS と Runtime の確認は提出候補で行います。
 
-## 主な機能
+| 版 | データ保存先 |
+|---|---|
+| インストール版 | %APPDATA%\video-hok |
+| ポータブル版 | EXE と同じ場所の video-hok-PortableData |
+| Store MSIX | パッケージ化されたユーザーの LocalAppData 内の video-hok-Store |
 
-- MP4、WebM、MP3、WAVファイルの再生
-- ウィンドウへのドラッグ＆ドロップ、複数ファイル選択
-- 最大200件のプレイリスト、前後の移動、終了後の連続再生
-- 同じファイルを再び開くと前回の再生位置を復元、履歴の一括消去
-- A点・B点を指定した区間リピート
-- 再生、一時停止、シーク、音量、ミュート、再生速度、フルスクリーン操作
-- キーボード操作
-  - `Space`: 再生・一時停止
-  - `右矢印`: 5秒進む
-  - `左矢印`: 5秒戻る
-  - `上矢印`: 音量を1上げる
-  - `下矢印`: 音量を1下げる
-  - `Ctrl+O`: ファイルを開く
-  - `A` / `B`: 現在位置をA点・B点に設定（B点の設定でリピート開始）
-  - `L`: A–Bリピートの切り替え
-  - `F`: フルスクリーンの切り替え
-- 元動画のアスペクト比を維持
-- インストール版とポータブル版のデータ保存先を分離
+設定・履歴・WebView2 データは保存先ごとに分かれます。1.1.1 同士で同じ保存先を使う2つ目の起動は拒否します。設定は置換前にバックアップされ、破損ファイルは次に設定を保存する際にも復旧用に退避されます。ポータブル版の更新は旧版を閉じてから EXE を入れ替え、同じ場所のデータフォルダを保持してください。
 
-## 再生リストと続きから再生
+## 開発と検証
 
-上部の「開く」やプレイヤーへのドロップでは、選択したファイルを追加して再生します。
-右上のリストボタンでプレイリストを開閉でき、パネル内の「追加」やパネルへのドロップでは
-現在の再生を続けながらファイルを追加します。同じファイルは重複登録しません。
-各行の×で個別に外し、ごみ箱ボタンでリストを空にできます。
+Windows x64 の Rust stable（1.96.0 で検証）、MSVC、Node.js 24、PowerShell 7、WebView2 Runtime を使用します。配布セット検証は 7-Zip、署名と MSIX は Windows SDK の対応ツールを使用します。
 
-プレイリストは起動中のみ保持します。再生位置は約5秒ごと、一時停止・シーク・ファイル切り替え・
-ウィンドウを閉じる際に保存し、次回、同じファイルを開くと復元します。
-復元時の「最初から」で先頭に戻せます。再生済みの終端付近は次回先頭から再生します。
-履歴ボタンで保存位置を一括消去できます（現在のファイルは、切り替えるまで再保存しません）。
+    npm ci
+    cargo fetch --locked --target x86_64-pc-windows-msvc --manifest-path src-tauri/Cargo.toml
+    npm run dev
+    npm test
+    cargo test --manifest-path src-tauri/Cargo.toml --locked
+    cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 
-履歴は最大200件で、ファイル名・サイズ・更新日時から作った識別子と再生位置を保存します。
-フルパスやメディア本体は保存しません。ファイル名や更新日時が変わると別のファイルとして扱います。
-履歴はデータフォルダの`data/playback-history.json`へ保存します。
+### Windows の配布セット
 
-## A–Bリピート
+NSIS 3.13 の対応ソースを取得し、環境変数 VIDEO_HOK_NSIS_SOURCE に絶対パスを指定します。次のいずれかを使用できます。
 
-再生位置を合わせて「A」、終了位置で「B」を押すと、その区間を繰り返します。
-リピートボタンで一時的に切り替え、×でA・B両方を解除します。
-リピート中のシークも区間内に収まり、ファイルを切り替えると区間設定は解除されます。
-B点はA点より0.25秒以上後に指定してください。
+- 公式 SourceForge の nsis-3.13-src.tar.bz2、SHA-256 a8ffe024602d46b6d766f9e1ce30c324ad2a24daeacd3efc2642d436a0c157ac。
+- [公式 v313 タグに対応するコミットの ZIP](https://github.com/nsis-dev/nsis/archive/a4ba28e60bd9e7c271cd2bfc1558889ce3355653.zip) を nsis-3.13-v313-source.zip として保存。SHA-256 649b8c2a9c856fa8116cf0e2d6d91492acf3922d7dde10736e5742a178c8b22d。
 
-## データの保存場所
+    npm run release:windows:unsigned
+    npm run test:release
+    npm run test:player -- dist-unsigned/1.1.1/video-hok-Portable-1.1.1.exe
 
-インストール版:
+公開プレビュー用の release:windows:preview は dist-preview/1.1.1、未署名ローカルテスト用は dist-unsigned/1.1.1 に出力します。署名付き候補は dist/1.1.1 に出力します。既存の宛先を上書きせず、別の出力先は -OutputDirectory で指定できます。一時領域で一式を検証してから出力します。start.bat は当該版の署名付き候補、プレビュー、ローカルテストの順に探します。
 
-```text
-%APPDATA%\video-hok\
-├─ config.json
-├─ data\
-├─ logs\
-├─ cache\
-├─ temp\
-└─ WebView\
-```
+直接配布の正式候補は Git のクリーンなチェックアウト、認証局発行の OV 署名証明書、およびアクセス可能な保護鍵が必要です。証明書の拇印を VIDEO_HOK_SIGNING_THUMBPRINT、必要に応じて証明書ストアを VIDEO_HOK_SIGNING_STORE（CurrentUser または LocalMachine）、SignTool のパスを VIDEO_HOK_SIGNTOOL_PATH に指定します。タイムスタンプは RFC 3161・SHA-256 を使用し、VIDEO_HOK_TIMESTAMP_URL でサービスを切り替えられます。秘密鍵、パスワード、認証情報はリポジトリや成果物に保存しません。
 
-ポータブル版:
+    npm run release:windows
+    npm run verify:release
 
-```text
-<ポータブルEXEのフォルダ>\video-hok-PortableData\
-├─ config.json
-├─ data\
-├─ logs\
-├─ cache\
-├─ temp\
-└─ WebView\
-```
+配布検証は、成果物一式のマニフェスト、各 SHA-256、ポータブル ZIP の内部、同梱ライセンス、セットアップの展開可能な EXE と DLL を照合します。クリーン環境にインストールした後は、インストール先への -InstalledDirectory を指定して本体とアンインストーラーの署名も検証します。SmartScreen、実インストール、旧版からの更新と削除は、正式候補で別途確認します。
 
-インストール版とポータブル版は、別々の動作モードとしてビルドされます。
-ポータブル版はEXEのファイル名を変更しても、EXEと同じフォルダにデータを保存します。
+### Microsoft Store（MSIX）
 
-## 開発
+Partner Center の製品 ID・発行元を環境変数に指定します。
 
-必要な環境:
+| 環境変数 | 設定する実情報 |
+|---|---|
+| VIDEO_HOK_STORE_IDENTITY_NAME | Product identity の Package/Identity/Name |
+| VIDEO_HOK_STORE_PUBLISHER | Product identity の Package/Identity/Publisher |
+| VIDEO_HOK_STORE_PUBLISHER_DISPLAY_NAME | Product identity の発行元表示名 |
 
-- Windows 10以降
-- Rust安定版とMSVCツールチェーン
-- Node.jsとnpm
-- Microsoft Edge WebView2 Runtime
+    npm run release:store
+    npm run verify:store -- -Package dist-store/1.1.1/video-hok-Store-1.1.1-x64.msix
+    npm run test:wack -- -PackageFullName <テスト環境でインストールした実パッケージのフルネーム>
 
-依存パッケージをインストールして起動:
+ソーススナップショットでのローカル検証は `npm run release:store -- -Candidate` を実行します。出力先は `dist-store-candidate/1.1.1` です。提出用の `npm run release:store` はクリーンな Git チェックアウトから実行します。プライバシーポリシーの公開 HTTPS URL は Partner Center の掲載情報に設定します。
 
-```powershell
-npm install
-npm run dev
-```
+Microsoft の署名前の提出用パッケージとして出力します。ローカルのインストール・WACK 検証は、開発用署名または Store が提供する検証用パッケージを使った専用環境で行います。WACK の結果に加え、WebView2、ローカル保存、インストール・更新・削除を検証します。パッケージ ID の照合、価格・市場・年齢区分、審査・公開は Partner Center で管理します。[掲載原稿](packaging/store/LISTING.md)
 
-ポータブルモードで開発起動:
+Windows の GitHub Actions は PR、main、タグ、手動実行で静的解析と未署名テストセットを検証します。署名鍵の使用と正式公開は Actions の対象外です。
 
-```powershell
-npm run portable:dev
-```
+## 利用条件・問い合わせ
 
-## Windows向け配布ファイルの作成
-
-正式配布では、Windows証明書ストアのコード署名証明書とWindows SDKの
-SignToolが必要です。証明書の拇印を設定してからビルドしてください。
-秘密鍵やパスワードはリポジトリに保存しません。
-
-```powershell
-$env:VIDEO_HOK_SIGNING_THUMBPRINT = "証明書の40桁の拇印"
-npm run release:windows
-```
-
-標準は`Cert:\CurrentUser\My`を使用します。証明書が`LocalMachine`にある場合は
-`VIDEO_HOK_SIGNING_STORE=LocalMachine`を指定してください。
-SignToolを自動検出できない場合は`VIDEO_HOK_SIGNTOOL_PATH`を指定します。
-タイムスタンプはRFC 3161 / SHA-256を使用し、サーバーは
-`VIDEO_HOK_TIMESTAMP_URL`で変更できます（標準: `http://timestamp.digicert.com`）。
-
-NSIS内のアプリ、インストーラー、ポータブルEXEに署名します。
-ZIPとチェックサムは署名後に生成します。
-証明書が未設定の場合は、既存の`dist`を変更する前に停止します。
-
-既存の`dist`フォルダを検証（同じ証明書の拇印を設定）:
-
-```powershell
-npm run verify:release
-```
-
-SHA-256に加え、信頼されたAuthenticode署名、指定した署名者、タイムスタンプ、
-ZIP内と単体配布のポータブルEXEが一致することを検証します。
-
-証明書がない環境でのローカル動作確認用:
-
-```powershell
-npm run release:windows:unsigned
-npm run verify:release:unsigned
-```
-
-未署名の確認用ファイルは`dist-unsigned`へ出力され、正式配布用の`dist`と分離します。
-公開プレビュー用ファイルは `npm run release:windows:preview` で `dist-preview` に出力します。
-`start.bat`は現在のバージョンのポータブルEXEを、`dist`、`dist-preview`、`dist-unsigned`の順に探して起動します。再ビルド時もポータブル版のデータフォルダは保持します。
-`npm run build`や`npm run portable:build`による単体ビルドも、正式配布の署名検証を
-実行しません。正式配布には`release:windows`を使用してください。
-
-セキュリティ改修の検証:
-
-```powershell
-npm test
-cargo test --manifest-path src-tauri/Cargo.toml --locked
-npm run test:release
-```
-
-Windowsでの実アプリ検証（Node.js 24以降とWebView2が必要）:
-
-```powershell
-cargo build --manifest-path src-tauri/Cargo.toml --features portable --locked
-npm run test:player
-# または生成済みのポータブルEXEを指定
-npm run test:player -- dist-unsigned/video-hok-Portable-1.1.0.exe
-```
-
-ドロップ、連続再生、終了・再起動後の復元、A–Bリピート、履歴消去、CSP、
-360px幅からの画面配置を検証し、`artifacts`へ画面キャプチャを保存します。
-テストは専用の一時データ領域で実行します。
-
-`test:release`は`dist-unsigned`の確認用ビルドを使い、未署名の正式配布、
-チェックサム不一致、ZIP内EXEの差し替え、重複エントリ、署名者やタイムスタンプの
-不備を拒否することを検証します。
-
-生成されるファイル:
-
-```text
-dist\
-├─ video-hok-Setup-1.1.0.exe
-├─ video-hok-Setup-1.1.0.exe.sha256
-├─ video-hok-Portable-1.1.0.exe
-├─ video-hok-Portable-1.1.0.exe.sha256
-├─ video-hok-Portable-1.1.0.zip
-└─ video-hok-Portable-1.1.0.zip.sha256
-```
-
-ポータブルZIPの内容:
-
-```text
-video-hok-Portable-1.1.0\
-├─ video-hok-Portable-1.1.0.exe
-└─ README.txt
-```
-
-## GitHub Release
-
-リリースタグは`v1.1.0`です。配布ファイルはGitHub Releaseに添付し、
-Gitリポジトリには直接保存していません。
-
-プロジェクト: https://github.com/aki-sho/video-hok
-
-## ライセンス
-
-Copyright (c) 2026 aki-sho. All rights reserved.
-詳細は[LICENSE](LICENSE)を参照してください。
-
-使用している第三者ソフトウェアについては
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)を参照してください。
+- [本体ライセンス](LICENSE) · [利用許諾契約](EULA.txt) · [第三者ライセンス](THIRD_PARTY_NOTICES.md) · [素材の来歴](docs/ASSETS.md)
+- [プライバシー（日本語）](docs/PRIVACY.ja.md) · [Privacy Policy (English)](docs/PRIVACY.en.md) · [サポート](docs/SUPPORT.md)

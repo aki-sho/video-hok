@@ -1,13 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileKey, supportedFile, resumePosition, rememberPosition, validLoop, adjacentIndex } from "../app/player-state.js";
+import { fileKey, legacyFileKey, supportedFile, resumePosition, rememberPosition, validLoop, adjacentIndex } from "../app/player-state.js";
 
 test("reopening a file has the same key; same-name replacements do not share a position", async () => {
-  const file = { name: "movie.mp4", size: 100, lastModified: 1000 };
-  assert.equal(await fileKey(file), await fileKey({ ...file }));
-  assert.notEqual(await fileKey(file), await fileKey({ ...file, size: 101 }));
-  assert.notEqual(await fileKey(file), await fileKey({ ...file, lastModified: 1001 }));
+  const makeFile = (bytes, lastModified = 1000) => new File([bytes], "movie.mp4", { lastModified });
+  const file = makeFile("abc");
+  assert.equal(await fileKey(file), await fileKey(makeFile("abc")));
+  assert.notEqual(await fileKey(file), await fileKey(makeFile("abcd")));
+  assert.notEqual(await fileKey(file), await fileKey(makeFile("abc", 1001)));
+  assert.equal(await legacyFileKey(file), await legacyFileKey(makeFile("abd")));
+  assert.notEqual(await fileKey(file), await fileKey(makeFile("abd")));
+  const large = new Uint8Array(4 * 1024 * 1024 + 1);
+  const first = makeFile(large);
+  large[large.length - 1] = 1;
+  assert.notEqual(await fileKey(first), await fileKey(makeFile(large)));
   assert.match(await fileKey(file), /^[a-f0-9]{64}$/);
+  await assert.rejects(fileKey(file, AbortSignal.abort()), { name: "AbortError" });
 });
 test("only the advertised media formats enter the queue", () => {
   for (const name of ["a.MP4", "a.webm", "a.mp3", "a.wav"]) assert.equal(supportedFile({ name }), true);

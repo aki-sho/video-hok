@@ -5,12 +5,30 @@ export const supportedFile = (file) => /\.(mp4|webm|mp3|wav)$/i.test(file.name);
 export const fileExtension = (file) => file.name.split(".").pop().toUpperCase();
 export const isAudio = (file) => /\.(mp3|wav)$/i.test(file.name);
 
-export async function fileKey(file) {
-  // A path is neither required nor stored. Different files with the same name
-  // remain separate; reopening the same selection restores its position.
-  const metadata = JSON.stringify([file.name, file.size, file.lastModified]);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(metadata));
+const hashChunkSize = 4 * 1024 * 1024;
+const encoder = new TextEncoder();
+
+async function hexDigest(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function legacyFileKey(file) {
+  return hexDigest(encoder.encode(JSON.stringify([file.name, file.size, file.lastModified])));
+}
+
+export async function fileKey(file, signal) {
+  // Digest every chunk with bounded peak memory. The versioned outer digest
+  // binds the ordered chunk hashes and metadata without retaining file bytes.
+  const chunks = [];
+  for (let offset = 0; offset < file.size; offset += hashChunkSize) {
+    signal?.throwIfAborted();
+    const bytes = await file.slice(offset, offset + hashChunkSize).arrayBuffer();
+    signal?.throwIfAborted();
+    chunks.push(await hexDigest(bytes));
+  }
+  signal?.throwIfAborted();
+  return hexDigest(encoder.encode(JSON.stringify(["video-hok:content-v1", await legacyFileKey(file), chunks])));
 }
 
 export function formatTime(seconds, precise = false) {

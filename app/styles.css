@@ -182,3 +182,9 @@ li:hover .track-remove, li:focus-within .track-remove { opacity: 1; }
   .file-name { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+.legal-dialog { width: min(360px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 20px; color: #dce5f5; background: #141a25; }
+.legal-dialog::backdrop { background: #080a10c9; }
+.legal-dialog h2 { margin: 0 0 12px; font-size: 16px; }
+.legal-dialog li { margin-block: 10px; }
+.legal-dialog a { color: #aacaff; }

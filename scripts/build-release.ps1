@@ -1,204 +1,109 @@
+#requires -Version 7.0
 [CmdletBinding()]
 param(
     [switch]$AllowUnsigned,
-    [switch]$PublicPreview
+    [switch]$PublicPreview,
+    [string]$NsisSourceArchive = $env:VIDEO_HOK_NSIS_SOURCE,
+    [string]$OutputDirectory
 )
 
-$ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "signing.ps1")
-$root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$packagePath = Join-Path $root "package.json"
-$tauriConfigPath = Join-Path $root "src-tauri\tauri.conf.json"
-$cargoManifestPath = Join-Path $root "src-tauri\Cargo.toml"
-$package = Get-Content -Raw -LiteralPath $packagePath | ConvertFrom-Json
-$tauriConfig = Get-Content -Raw -LiteralPath $tauriConfigPath | ConvertFrom-Json
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'release-common.ps1')
+. (Join-Path $PSScriptRoot 'signing.ps1')
 
-function Get-Sha256 {
-    param([Parameter(Mandatory)][string]$Path)
-
-    $stream = [IO.File]::OpenRead($Path)
-    $algorithm = [Security.Cryptography.SHA256]::Create()
-    try {
-        $bytes = $algorithm.ComputeHash($stream)
-        return ([BitConverter]::ToString($bytes)).Replace("-", "").ToLowerInvariant()
-    }
-    finally {
-        $algorithm.Dispose()
-        $stream.Dispose()
-    }
-}
-
-$englishName = [string]$package.name
-$displayName = [string]$package.displayName
-$version = [string]$package.version
-
-if ([string]::IsNullOrWhiteSpace($englishName) -or
-    [string]::IsNullOrWhiteSpace($displayName) -or
-    [string]::IsNullOrWhiteSpace($version)) {
-    throw "package.json must define name, displayName, and version."
-}
-
-if ($tauriConfig.productName -ne $displayName -or $tauriConfig.version -ne $version) {
-    throw "package.json and tauri.conf.json name/version values do not match."
-}
-
-$cargoManifest = (Get-Content -Raw -LiteralPath $cargoManifestPath).Replace("`r`n", "`n")
-if ($cargoManifest -notmatch "(?m)^version\s*=\s*`"$([regex]::Escape($version))`"$") {
-    throw "package.json and Cargo.toml versions do not match."
-}
-
-# Fail before replacing existing artifacts when signing credentials are absent.
+if ($AllowUnsigned -and $PublicPreview) { throw 'Select a single release mode.' }
+$settings = Get-ReleaseSettings
 $unsigned = $AllowUnsigned -or $PublicPreview
-$signingOptions = $null
-if (-not $unsigned) { $signingOptions = Get-WindowsSigningOptions }
-$outputDirectory = if ($PublicPreview) { "dist-preview" } elseif ($AllowUnsigned) { "dist-unsigned" } else { "dist" }
-$distPath = Join-Path $root $outputDirectory
-$signingConfigPath = Join-Path $root "src-tauri\.release-signing.json"
-if (Test-Path -LiteralPath $distPath) {
-    $resolvedDist = (Resolve-Path -LiteralPath $distPath).Path
-    $rootPrefix = $root.TrimEnd("\") + "\"
-    if (-not $resolvedDist.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "Refusing to remove a dist directory outside the project root."
-    }
-    # Portable settings and playback history live beside the EXE. Rebuilding
-    # artifacts must preserve these directories and any unrelated user files.
-    $artifactPattern = "^$([regex]::Escape($englishName))-(Setup|Portable)-.+\.(exe|zip)(\.sha256)?$"
-    Get-ChildItem -LiteralPath $resolvedDist -File |
-        Where-Object { $_.Name -match $artifactPattern -or $_.Name -eq "release-build.json" } |
-        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
-} else {
-    New-Item -ItemType Directory -Path $distPath | Out-Null
+$profile = if ($PublicPreview) { 'unsigned-preview' } elseif ($AllowUnsigned) { 'unsigned-local' } else { 'signed-direct' }
+$signing = if (!$unsigned) { Get-WindowsSigningOptions }
+$source = Get-ReleaseSource
+if (!$unsigned -and $source.tree -ne 'clean') { throw 'A signed release requires a clean Git checkout.' }
+[void](Get-Release7Zip)
+
+if (!$OutputDirectory) {
+    $base = if ($PublicPreview) { 'dist-preview' } elseif ($AllowUnsigned) { 'dist-unsigned' } else { 'dist' }
+    $OutputDirectory = Join-Path $ReleaseRoot "$base/$($settings.Version)"
+}
+$destination = [IO.Path]::GetFullPath($OutputDirectory)
+if ([IO.Directory]::Exists($destination) -or [IO.File]::Exists($destination)) {
+    throw "Release destination already exists: $destination. Choose another -OutputDirectory."
 }
 
-$originalRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
-$flagSeparator = [string][char]31
-$rustFlags = if ($originalRustFlags) {
-    $originalRustFlags.Split([char]31)
-} elseif ($env:RUSTFLAGS) {
-    $env:RUSTFLAGS -split '\s+' | Where-Object { $_ }
-}
-$pathMappings = @(
-    "--remap-path-prefix=$root=/video-hok"
-    "--remap-path-prefix=$($root.Replace('\','/'))=/video-hok"
-)
-if ($env:USERPROFILE) {
-    $pathMappings += "--remap-path-prefix=$env:USERPROFILE=/build-user"
-    $pathMappings += "--remap-path-prefix=$($env:USERPROFILE.Replace('\','/'))=/build-user"
-}
-$env:CARGO_ENCODED_RUSTFLAGS = (@($rustFlags | Where-Object { $_ }) + $pathMappings) -join $flagSeparator
+$parent = Split-Path -Parent $destination
+$stage = New-ReleaseStage $parent
+$assetParent = Join-Path $ReleaseRoot '.release-stage'
+$assetStage = New-ReleaseStage $assetParent
+$oldTarget = $env:CARGO_TARGET_DIR
+$oldConfig = $env:TAURI_CONFIG
+$oldRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
+$target = if ($oldTarget) { [IO.Path]::GetFullPath($oldTarget) } else { Join-Path $ReleaseRoot 'src-tauri/target' }
+$env:CARGO_TARGET_DIR = $target
+$env:CARGO_ENCODED_RUSTFLAGS = Get-ReleaseRustFlags
 
-Push-Location $root
+Push-Location $ReleaseRoot
 try {
-    $buildArguments = @("run", "build", "--", "--bundles", "nsis")
-    if ($signingOptions) {
-        # Object notation keeps paths containing spaces out of shell parsing.
-        $signingConfig = @{
-            bundle = @{ windows = @{ signCommand = @{
-                cmd = "powershell.exe"
-                args = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                    (Join-Path $PSScriptRoot "sign-windows.ps1"), "-Path", "%1")
-            } } }
-        } | ConvertTo-Json -Depth 8
-        [IO.File]::WriteAllText($signingConfigPath, $signingConfig, [Text.UTF8Encoding]::new($false))
-        $buildArguments += @("--config", $signingConfigPath)
-    }
-    $buildArguments += @("--", "--locked")
-    & npm.cmd @buildArguments
-    if ($LASTEXITCODE -ne 0) {
-        throw "Tauri NSIS build failed with exit code $LASTEXITCODE."
-    }
+    $assets = Initialize-ReleaseAssets -Stage $assetStage -NsisSourceArchive $NsisSourceArchive -IncludeNsis
+    $out = New-Item -ItemType Directory -Path (Join-Path $stage 'output')
 
-    $nsisDirectory = Join-Path $root "src-tauri\target\release\bundle\nsis"
-    $installerSource = Get-ChildItem -LiteralPath $nsisDirectory -File -Filter "*.exe" |
-        Sort-Object LastWriteTime -Descending |
-        Select-Object -First 1
-    if (-not $installerSource) {
-        throw "The NSIS installer was not found in $nsisDirectory."
+    $resources = @{}
+    foreach ($name in @($ReleaseLegalFiles) + @($settings.Notices,'PRIVACY.ja.md','PRIVACY.en.md','SUPPORT.md')) {
+        $resources[(Join-Path $assets.Legal $name)] = "legal/$name"
     }
-
-    $setupName = "$englishName-Setup-$version.exe"
-    $portableName = "$englishName-Portable-$version.exe"
-    $zipName = "$englishName-Portable-$version.zip"
-    $setupPath = Join-Path $distPath $setupName
-    $portablePath = Join-Path $distPath $portableName
-    $zipPath = Join-Path $distPath $zipName
-
-    Copy-Item -LiteralPath $installerSource.FullName -Destination $setupPath
-    if ($signingOptions) {
-        Assert-ReleaseSignature -Path $setupPath -ExpectedThumbprint $signingOptions.Thumbprint
+    $installerLicense = Join-Path $stage 'installer-EULA.txt'
+    [IO.File]::WriteAllText($installerLicense, [IO.File]::ReadAllText((Join-Path $assets.Legal 'EULA.txt')), [Text.UTF8Encoding]::new($true))
+    $overrides = @{
+        build = @{ frontendDist = $assets.Frontend }
+        bundle = @{ resources = $resources; licenseFile = $installerLicense; useLocalToolsDir = $false; windows = @{} }
     }
-
-    & cargo build --manifest-path $cargoManifestPath --release --features portable --locked
-    if ($LASTEXITCODE -ne 0) {
-        throw "Portable Cargo build failed with exit code $LASTEXITCODE."
-    }
-
-    $portableSource = Join-Path $root "src-tauri\target\release\$englishName.exe"
-    if (-not (Test-Path -LiteralPath $portableSource)) {
-        throw "The portable executable was not found at $portableSource."
-    }
-    Copy-Item -LiteralPath $portableSource -Destination $portablePath
-    if ($signingOptions) {
-        Invoke-WindowsSigning -Path $portablePath -Options $signingOptions
-    }
-
-    $stagePath = Join-Path $root ".release-stage"
-    if (Test-Path -LiteralPath $stagePath) {
-        $resolvedStage = (Resolve-Path -LiteralPath $stagePath).Path
-        $rootPrefix = $root.TrimEnd("\") + "\"
-        if (-not $resolvedStage.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-            throw "Refusing to remove a staging directory outside the project root."
+    if ($signing) {
+        $overrides.bundle.windows.signCommand = @{
+            cmd = 'pwsh.exe'
+            args = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'sign-windows.ps1'), '-Path', '%1')
         }
-        Remove-Item -LiteralPath $resolvedStage -Recurse -Force
     }
+    $configuration = Join-Path $stage 'tauri-direct.json'
+    [IO.File]::WriteAllText($configuration, ($overrides | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    $arguments = @('run','build','--','--ci','--target',$ReleaseTarget,'--bundles','nsis','--config',$configuration)
+    if ($unsigned) { $arguments += '--no-sign' }
+    $arguments += @('--','--locked')
+    & npm.cmd @arguments
+    if ($LASTEXITCODE) { throw 'Tauri NSIS build failed.' }
 
-    $zipRootName = "$englishName-Portable-$version"
-    $zipRootPath = Join-Path $stagePath $zipRootName
-    New-Item -ItemType Directory -Path $zipRootPath | Out-Null
-    Copy-Item -LiteralPath $portablePath -Destination (Join-Path $zipRootPath $portableName)
+    $releaseTree = Join-Path $target "$ReleaseTarget/release"
+    $installer = Join-Path $releaseTree "bundle/nsis/$($settings.Product)_$($settings.Version)_x64-setup.exe"
+    Copy-Item -LiteralPath $installer -Destination (Join-Path $out.FullName $settings.Setup)
+    # The portable product embeds the legal assets too, without the NSIS-only bundle-resource mappings.
+    $env:TAURI_CONFIG = @{ build = @{ frontendDist = $assets.Frontend } } | ConvertTo-Json -Depth 4 -Compress
+    & cargo build --locked --release --target $ReleaseTarget --manifest-path $ReleaseManifest --features portable
+    if ($LASTEXITCODE) { throw 'Portable build failed.' }
+    $portablePath = Join-Path $out.FullName $settings.Portable
+    Copy-Item -LiteralPath (Join-Path $releaseTree "$($settings.Name).exe") -Destination $portablePath
+    if ($signing) { Invoke-WindowsSigning -Path $portablePath -Options $signing }
 
-    $readmeTemplatePath = Join-Path $root "packaging\README-Portable.txt"
-    $portableDataName = "$englishName-PortableData"
-    $portableReadme = ([IO.File]::ReadAllText($readmeTemplatePath, [Text.Encoding]::UTF8)).
-        Replace("{{VERSION}}", $version).
-        Replace("{{PORTABLE_EXE}}", $portableName).
-        Replace("{{PORTABLE_DATA}}", $portableDataName)
-    if ($PublicPreview) {
-        $portableReadme = "UNSIGNED PUBLIC PREVIEW - Video HOK $version`r`nhttps://github.com/aki-sho/video-hok/blob/v$version/THIRD_PARTY_NOTICES.md`r`n`r`n$portableReadme"
-    } elseif ($AllowUnsigned) {
-        $portableReadme = "UNSIGNED LOCAL TEST BUILD - NOT FOR DISTRIBUTION`r`n`r`n$portableReadme"
+    $archiveRoot = New-Item -ItemType Directory -Path (Join-Path $stage "$($settings.Name)-Portable-$($settings.Version)")
+    Copy-Item -LiteralPath $portablePath -Destination $archiveRoot.FullName
+    foreach ($name in @($ReleaseLegalFiles) + @($settings.Notices,'PRIVACY.ja.md','PRIVACY.en.md','SUPPORT.md')) {
+        $file = Join-Path $assets.Legal $name
+        Copy-Item -LiteralPath $file -Destination $out.FullName
+        Copy-Item -LiteralPath $file -Destination $archiveRoot.FullName
     }
-    [IO.File]::WriteAllText(
-        (Join-Path $zipRootPath "README.txt"),
-        $portableReadme,
-        [Text.UTF8Encoding]::new($false)
-    )
+    $readme = [IO.File]::ReadAllText((Join-Path $ReleaseRoot 'packaging/README-Portable.txt'))
+    $readme = $readme.Replace('{{VERSION}}', $settings.Version).Replace('{{PORTABLE_EXE}}', $settings.Portable).
+        Replace('{{PORTABLE_DATA}}', "$($settings.Name)-PortableData").Replace('{{NOTICE_ZIP}}', $settings.Notices)
+    $banner = if ($PublicPreview) { 'UNSIGNED PUBLIC PREVIEW' } elseif ($AllowUnsigned) { 'UNSIGNED LOCAL TEST BUILD - NOT FOR DISTRIBUTION' } else { 'SIGNED RELEASE CANDIDATE' }
+    [IO.File]::WriteAllText((Join-Path $archiveRoot.FullName 'README.txt'), ($banner + [Environment]::NewLine + $readme), [Text.UTF8Encoding]::new($false))
+    [IO.Compression.ZipFile]::CreateFromDirectory($archiveRoot.FullName, (Join-Path $out.FullName $settings.PortableZip),
+        [IO.Compression.CompressionLevel]::Optimal, $true)
 
-    Compress-Archive -LiteralPath $zipRootPath -DestinationPath $zipPath -CompressionLevel Optimal
-    $resolvedStage = (Resolve-Path -LiteralPath $stagePath).Path
-    $rootPrefix = $root.TrimEnd("\") + "\"
-    if (-not $resolvedStage.StartsWith($rootPrefix, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "Refusing to remove a staging directory outside the project root."
-    }
-    Remove-Item -LiteralPath $resolvedStage -Recurse -Force
-
-    foreach ($artifactPath in @($setupPath, $portablePath, $zipPath)) {
-        $artifact = Get-Item -LiteralPath $artifactPath
-        $hash = Get-Sha256 -Path $artifact.FullName
-        $checksumLine = "$hash  $($artifact.Name)`r`n"
-        [IO.File]::WriteAllText(
-            "$($artifact.FullName).sha256",
-            $checksumLine,
-            [Text.UTF8Encoding]::new($false)
-        )
-    }
-
-    & (Join-Path $PSScriptRoot "verify-release.ps1") -AllowUnsigned:$unsigned -ArtifactsDirectory $distPath
-}
-finally {
-    $env:CARGO_ENCODED_RUSTFLAGS = $originalRustFlags
-    if (Test-Path -LiteralPath $signingConfigPath) {
-        Remove-Item -LiteralPath $signingConfigPath -Force
-    }
+    New-ReleaseMetadata -Directory $out.FullName -Settings $settings -Profile $profile -Source $source
+    & (Join-Path $PSScriptRoot 'verify-release.ps1') -ArtifactsDirectory $out.FullName -AllowUnsigned:$unsigned
+    [IO.Directory]::Move($out.FullName, $destination)
+    Write-Output "Verified release set: $destination"
+} finally {
     Pop-Location
+    $env:CARGO_TARGET_DIR = $oldTarget
+    $env:TAURI_CONFIG = $oldConfig
+    $env:CARGO_ENCODED_RUSTFLAGS = $oldRustFlags
+    try { Remove-ReleaseStage -Stage $stage -Parent $parent }
+    finally { Remove-ReleaseStage -Stage $assetStage -Parent $assetParent }
 }

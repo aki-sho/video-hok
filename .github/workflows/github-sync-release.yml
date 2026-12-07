@@ -1,49 +1,76 @@
-name: GitHub sync verification
+name: Windows release verification
 on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
-  verify-and-package:
+  verify:
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 60
     env:
-      CARGO_BUILD_JOBS: 2
+      CARGO_BUILD_JOBS: 3
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: rustup default stable
-      - name: Verify and package
+      - name: Install dependencies
         shell: pwsh
         run: |
-          $ErrorActionPreference = 'Stop'
-          & 'npm.cmd' 'test'
-          if ($LASTEXITCODE -ne 0) { throw 'Player state tests failed' }
-          & 'cargo' 'test' '--manifest-path' 'src-tauri/Cargo.toml' '--locked'
-          if ($LASTEXITCODE -ne 0) { throw 'Verification or packaging step failed' }
-          & 'npm.cmd' 'run' 'release:windows:preview'
-          if ($LASTEXITCODE -ne 0) { throw 'Verification or packaging step failed' }
-          & 'powershell.exe' -NoProfile -ExecutionPolicy Bypass -File scripts/test-release.ps1 -ArtifactsDirectory dist-preview
-          if ($LASTEXITCODE -ne 0) { throw 'Verification or packaging step failed' }
-          & 'powershell.exe' -NoProfile -ExecutionPolicy Bypass -File scripts/verify-release.ps1 -AllowUnsigned -ArtifactsDirectory dist-preview
-          if ($LASTEXITCODE -ne 0) { throw 'Verification or packaging step failed' }
-          $out = 'github-sync-distribution'
-          New-Item -ItemType Directory -Path $out -Force | Out-Null
-          Get-ChildItem -LiteralPath 'dist-preview' -File | Copy-Item -Destination $out
-          $binaries = @(Get-ChildItem -LiteralPath $out -File | Where-Object { $_.Extension -in @('.exe','.zip') })
-          if ($binaries.Count -eq 0) { throw 'No distribution binaries were produced' }
-          foreach ($file in $binaries) { $hash=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); [IO.File]::WriteAllText(($file.FullName+'.sha256'), $hash+'  '+$file.Name+[Environment]::NewLine, [Text.Encoding]::ASCII) }
-          $items = @(Get-ChildItem -LiteralPath $out -File | ForEach-Object { @{name=$_.Name;size=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} })
-          $package = Get-Content -Raw -LiteralPath 'package.json' | ConvertFrom-Json
-          @{app='video-hok';version=$package.version;commit=$env:GITHUB_SHA;repository=$env:GITHUB_REPOSITORY;run=$env:GITHUB_RUN_ID;files=$items} | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $out 'release-build.json') -Encoding utf8
-      - name: Upload verified distribution
+          npm ci
+          if ($LASTEXITCODE) { throw 'npm ci failed.' }
+          cargo fetch --locked --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'cargo fetch failed.' }
+      - name: Dependency, unit and static checks
+        shell: pwsh
+        run: |
+          npm audit --audit-level=high
+          if ($LASTEXITCODE) { throw 'npm audit failed.' }
+          cargo install cargo-audit --locked
+          if ($LASTEXITCODE) { throw 'Could not install cargo-audit.' }
+          cargo audit --file src-tauri/Cargo.lock
+          if ($LASTEXITCODE) { throw 'Cargo dependency audit failed.' }
+          npm test
+          if ($LASTEXITCODE) { throw 'Player unit tests failed.' }
+          cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+          if ($LASTEXITCODE) { throw 'Rust formatting check failed.' }
+          cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+          if ($LASTEXITCODE) { throw 'Clippy failed.' }
+          cargo test --manifest-path src-tauri/Cargo.toml --locked
+          if ($LASTEXITCODE) { throw 'Rust tests failed.' }
+          cargo check --manifest-path src-tauri/Cargo.toml --locked --features store
+          if ($LASTEXITCODE) { throw 'Store-mode compile check failed.' }
+
+      - name: Build and verify unsigned test artifacts
+        shell: pwsh
+        run: |
+          $env:VIDEO_HOK_NSIS_SOURCE = Join-Path $env:RUNNER_TEMP 'nsis-3.13-v313-source.zip'
+          Invoke-WebRequest -Uri 'https://github.com/nsis-dev/nsis/archive/a4ba28e60bd9e7c271cd2bfc1558889ce3355653.zip' -OutFile $env:VIDEO_HOK_NSIS_SOURCE
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag and application version differ.' }
+          pwsh -NoProfile -File scripts/build-release.ps1 -AllowUnsigned
+          if ($LASTEXITCODE) { throw 'Unsigned CI build failed.' }
+          $dist = Join-Path (Get-Location) "dist-unsigned/$version"
+          pwsh -NoProfile -File scripts/test-release.ps1 -ArtifactsDirectory $dist
+          if ($LASTEXITCODE) { throw 'Release verification regression tests failed.' }
+          npm run test:player -- (Join-Path $dist "video-hok-Portable-$version.exe")
+          if ($LASTEXITCODE) { throw 'Packaged player integration failed.' }
+
+      - name: Upload verified test artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: github-sync-distribution
-          path: github-sync-distribution/
+          name: unsigned-test-distribution
+          path: |
+            dist-unsigned/
+            artifacts/
           if-no-files-found: error
           retention-days: 14
